@@ -251,12 +251,16 @@ class AlarmService : Service() {
         val phrase = Phrases.today(prefs)
         val fallback = Script(Briefing.template(prefs, data, phrase), phrase, byAi = false)
         val key = prefs.apiKey
-        if (key.isBlank()) return fallback
+        val cerebro = Cerebro.of(key) ?: return fallback
 
         val ai = Executors.newSingleThreadExecutor()
         return try {
             val future = ai.submit<ClaudeWriter.Result> {
-                ClaudeWriter.write(key, Briefing.aiSystem(prefs), Briefing.aiPrompt(prefs, data, now, prefs.usedPhrases))
+                val system = Briefing.aiSystem(prefs)
+                // Con Gemini gratis, Google puede usar lo que se envía: va menos información personal.
+                val gemini = cerebro == Cerebro.GEMINI
+                val prompt = Briefing.aiPrompt(prefs, data, now, prefs.usedPhrases, private = gemini)
+                if (gemini) GeminiWriter.write(key, system, prompt) else ClaudeWriter.write(key, system, prompt)
             }
             val result = future.get(AI_TIMEOUT_S, TimeUnit.SECONDS)
             result.phrase?.let { prefs.addUsedPhrase(it) }
@@ -265,7 +269,7 @@ class AlarmService : Service() {
         } catch (t: Throwable) {
             val cause = t.cause ?: t
             Log.w(TAG, "La IA no respondió; uso la plantilla", cause)
-            prefs.lastAiError = ClaudeWriter.errorText(cause)
+            prefs.lastAiError = if (cerebro == Cerebro.GEMINI) GeminiWriter.errorText(cause) else ClaudeWriter.errorText(cause)
             fallback
         } finally {
             ai.shutdownNow()

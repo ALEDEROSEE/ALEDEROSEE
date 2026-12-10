@@ -102,22 +102,35 @@ Si fuerzas la detención de la app, Android borra sus alarmas: ábrela una vez y
 
 Sin configurar nada, Jarvis arma el informe con sus propias plantillas y un repertorio de frases que recorre sin repetir.
 
-Si pegas una clave de la API de Anthropic en la app, cada mañana **Claude** redacta el informe y una frase motivacional nueva que no repite las anteriores:
+Si pegas una clave de IA en *Cerebro con IA*, cada mañana una IA redacta el informe, con la personalidad que elegiste (coqueta y bromista, elegante o el mayordomo clásico) y una frase motivacional nueva que no repite las anteriores. La app sabe cuál usar por la clave: las de Claude empiezan con `sk-ant-`; cualquier otra se toma como de Gemini.
 
-- **Cómo activarlo**: entra a [platform.claude.com](https://platform.claude.com) (la consola de Claude; es una cuenta aparte de la app de Claude), compra créditos en *Billing*, crea una clave en *API Keys* y pégala en *Cerebro con IA* → *Guardar clave*. Luego toca *Probar alarma* para oír el primer informe.
-- **Cuánto cuesta**: cada informe usa unos pocos miles de tokens, así que cuesta unos centavos de dólar por mañana (normalmente menos de 2 $ al mes con una alarma diaria). Los planes de la app de Claude no pagan la API, salvo los que traen créditos de API incluidos.
-- Escribe con la personalidad que elegiste: coqueta y bromista, elegante o el mayordomo clásico.
-- Usa el modelo Claude Opus 5.5 con el SDK oficial de Java, con esfuerzo bajo para que responda rápido.
-- Tiene activado el *fallback* del lado del servidor: si el modelo declina la solicitud, la API la reintenta sola con un modelo de respaldo.
-- Si Claude no responde en unos 35 segundos o hay cualquier error, Jarvis usa la plantilla propia y la alarma sigue igual. El motivo del fallo aparece en la app, en español (por ejemplo, si te quedaste sin saldo o la clave no es válida).
-- La API se cobra por uso en tu cuenta de Anthropic.
+### Gratis: Gemini
+
+1. Entra a [aistudio.google.com](https://aistudio.google.com) con tu cuenta de Google.
+2. Toca *Get API key* (Obtener clave de API) y luego *Create API key*. La clave puede empezar con `AIza` o con `AQ.`.
+3. Pégala en *Cerebro con IA* → *Guardar clave* y toca *Probar alarma*.
+
+- No pide tarjeta: el plan gratis tiene un límite diario (unas 20 peticiones al día en los modelos Flash), y la alarma usa una por mañana.
+- Usa `gemini-flash-latest`, el alias que Google mueve a su Flash vigente, con razonamiento bajo para que responda rápido. Si se acaba su cuota, prueba `gemini-flash-lite-latest`, y si Google retiró un modelo, el que sugiera el error.
+- **Privacidad**: en el plan gratis, Google puede usar lo que se envía para mejorar sus productos, y algunas personas pueden leerlo. Por eso a Gemini solo le llegan el clima, la hora y el título de tus eventos y cuántos mensajes recibiste en cada app, sin remitentes, textos ni direcciones. Si tu agenda tiene algo que no quieres compartir, no uses esta opción.
+
+### De pago: Claude
+
+1. Entra a [platform.claude.com](https://platform.claude.com) (la consola de Claude; es una cuenta aparte de la app de Claude) y compra créditos en *Billing*.
+2. Crea una clave en *API Keys*, pégala en *Cerebro con IA* → *Guardar clave* y toca *Probar alarma*.
+
+- Cuesta unos centavos de dólar por mañana (normalmente menos de 2 $ al mes con una alarma diaria). Los planes de la app de Claude no pagan la API, salvo los que traen créditos de API incluidos.
+- Usa el modelo Claude Opus 5.5 con el SDK oficial de Java, con esfuerzo bajo para que responda rápido, y el *fallback* del lado del servidor: si el modelo declina la solicitud, la API la reintenta sola con un modelo de respaldo.
+- A Claude le llegan el clima, tus eventos de hoy y, en la versión completa, los mensajes recibidos (remitente y texto).
+
+Con cualquiera de las dos, si la IA no responde en unos 35 segundos o hay un error, Jarvis usa la plantilla propia y la alarma sigue igual. El motivo aparece en la app, en español (sin saldo o sin cuota, clave no válida, sin internet…).
 
 ## Privacidad
 
 - Los ajustes, la clave y los mensajes capturados se guardan solo en el almacenamiento privado de la app.
 - Los mensajes se guardan como máximo 36 horas y se borran al apagar la alarma con *Ya estoy despierto*.
 - El clima se consulta a [Open-Meteo](https://open-meteo.com) con el nombre de tu ciudad (sin clave ni cuenta).
-- Solo si guardas una clave de Anthropic, cada mañana se envían a Anthropic el clima, tus eventos de hoy y, en la versión completa, los mensajes recibidos (remitente y texto) para redactar el informe.
+- Solo si guardas una clave de IA, cada mañana se envían datos del día para redactar el informe. A Claude (Anthropic): el clima, tus eventos de hoy y, en la versión completa, los mensajes recibidos (remitente y texto). A Gemini (Google): el clima, la hora y el título de tus eventos y cuántos mensajes recibiste en cada app; en su plan gratis, Google puede usarlo para mejorar sus productos y algunas personas pueden leerlo.
 - Solo si guardas una clave de ElevenLabs y eliges una voz de IA, todo lo que dice Jarvis (el informe con el clima, tus eventos y, en la versión completa, tus mensajes) se envía a ElevenLabs para convertirlo en audio. Hasta 60 frases cortas quedan en el caché de la app.
 
 ## Firma y actualizaciones
@@ -162,6 +175,7 @@ Kotlin, sin librerías de AndroidX para que la APK sea liviana. Lo principal:
 | `VoiceProbe.kt` | Escucha cada voz en español una vez y mide su tono, para saber si es masculina o femenina. |
 | `Briefing.kt` | Junta clima, agenda y mensajes, y arma el guion (plantilla o Claude). |
 | `ClaudeWriter.kt` | Llamada opcional a la API de Claude. |
+| `GeminiWriter.kt` | Llamada opcional a la API de Gemini (gratis) y qué IA usar según la clave. |
 | `Weather.kt`, `CalendarSource.kt`, `Messages.kt` | Fuentes de datos: Open-Meteo, calendario y mensajes guardados. |
 | `src/completa/` | Solo en la versión completa: el servicio que lee las notificaciones (`MessageListener.kt`) y su declaración en el manifiesto. |
 | `Phrases.kt` | Repertorio propio de frases motivacionales. |

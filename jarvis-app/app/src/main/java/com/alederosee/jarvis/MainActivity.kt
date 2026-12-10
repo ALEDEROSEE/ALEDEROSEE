@@ -359,7 +359,7 @@ class MainActivity : Activity() {
         personalityText.addView(
             label(
                 "Con voz de mujer, Jarvis te echa piropos, te dice «corazón» y bromea más, también en el informe " +
-                    "de Claude. Apágalo para una asistente elegante y formal.",
+                    "de la IA. Apágalo para una asistente elegante y formal.",
                 12f,
                 Pal.DIM,
             ),
@@ -510,17 +510,26 @@ class MainActivity : Activity() {
     private fun aiCard(): View = card("Cerebro con IA (opcional)").apply {
         addView(
             label(
-                "Con una clave de la API de Anthropic, Claude redacta cada mañana un informe distinto, " +
-                    "con la personalidad que elegiste y una frase motivacional nueva que no repite. Sin clave, " +
-                    "Jarvis usa su propio repertorio de ${Phrases.size} frases: una distinta cada día. " +
-                    "Para activarlo: entra a platform.claude.com con tu cuenta, compra créditos en Billing, crea " +
-                    "una clave en API Keys y pégala aquí. Es aparte de la app de Claude y se paga por uso.",
+                "Con una clave de IA, cada mañana una inteligencia artificial redacta un informe distinto, con la " +
+                    "personalidad que elegiste y una frase motivacional nueva que no repite. Sin clave, Jarvis usa " +
+                    "su propio repertorio de ${Phrases.size} frases: una distinta cada día.",
                 14f,
             ),
             lp(),
         )
+        addView(
+            label(
+                "Gratis, con Gemini: entra a aistudio.google.com con tu cuenta de Google, toca «Get API key» " +
+                    "(Obtener clave de API) y luego «Create API key», cópiala y pégala aquí. Su límite diario gratis " +
+                    "alcanza de sobra para tu alarma.\n" +
+                    "De pago, con Claude: crea la clave en platform.claude.com (API Keys) y compra créditos en Billing.",
+                12f,
+                Pal.DIM,
+            ),
+            lp(top = dp(8)),
+        )
         keyInput = input(
-            "Pega aquí tu clave (sk-ant-…)",
+            "Pega aquí tu clave de Gemini o de Claude",
             "",
             InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD,
         )
@@ -541,11 +550,19 @@ class MainActivity : Activity() {
         addView(aiStatus, lp(top = dp(10)))
         addView(
             label(
-                "Privacidad: con clave, cada mañana se envían a Anthropic el clima, tus eventos de hoy" +
-                    (if (MessageStore.isSupported(this@MainActivity)) " y los mensajes recibidos (remitente y texto)" else "") +
-                    " para redactar el informe. Sin clave, solo sale del " +
-                    "teléfono la consulta del clima (a Open-Meteo, con tu ciudad). La clave se guarda solo en " +
-                    "este teléfono y la API se cobra por uso en tu cuenta de Anthropic.",
+                "Privacidad: con clave, cada mañana se envían a la IA el clima y tus eventos de hoy para redactar " +
+                    "el informe" +
+                    (
+                        if (MessageStore.isSupported(this@MainActivity)) {
+                            "; a Claude también le llegan tus mensajes (remitente y texto), y a Gemini solo cuántos recibiste"
+                        } else {
+                            ""
+                        }
+                        ) +
+                    ". Ojo: con la clave gratis de Gemini, Google puede usar lo que se envía para mejorar sus " +
+                    "productos y algunas personas pueden leerlo, así que no la uses si tu agenda tiene algo que no " +
+                    "quieres compartir. Claude se cobra por uso en tu cuenta de Anthropic. Sin clave, solo sale del " +
+                    "teléfono la consulta del clima (a Open-Meteo, con tu ciudad). La clave se guarda solo en este teléfono.",
                 12f,
                 Pal.DIM,
             ),
@@ -670,15 +687,16 @@ class MainActivity : Activity() {
     private fun updateAiStatus() {
         val key = prefs.apiKey
         val tail = key.takeLast(4)
+        val ia = Cerebro.of(key)?.label.orEmpty()
         aiStatus.text = when {
             key.isBlank() -> "Estado: sin clave. Jarvis usa su repertorio propio."
             prefs.lastAiError.isNotBlank() ->
-                "Clave guardada (…$tail). El último intento falló: ${prefs.lastAiError}. " +
+                "Clave de $ia guardada (…$tail). El último intento falló: ${prefs.lastAiError}. " +
                     "Ese día se usó el repertorio propio."
-            else -> "Clave guardada (…$tail). Claude redactará el próximo informe."
+            else -> "Clave de $ia guardada (…$tail). $ia redactará el próximo informe."
         }
         aiStatus.setTextColor(if (key.isNotBlank() && prefs.lastAiError.isNotBlank()) Pal.WARN else Pal.DIM)
-        keyInput.hint = if (key.isBlank()) "Pega aquí tu clave (sk-ant-…)" else "Clave guardada · pega otra para cambiarla"
+        keyInput.hint = if (key.isBlank()) "Pega aquí tu clave de Gemini o de Claude" else "Clave guardada · pega otra para cambiarla"
     }
 
     private fun onScheduleChanged(speak: Boolean) {
@@ -804,11 +822,19 @@ class MainActivity : Activity() {
             toast("Pega la clave primero")
             return
         }
+        if (key.startsWith("sk_")) {
+            toast("Esa es la clave de ElevenLabs: va en \"Voz de IA\". Aquí va la de Gemini o la de Claude.")
+            return
+        }
+        if (key.any { it.code !in 33..126 }) {
+            toast("La clave tiene espacios o caracteres raros: cópiala de nuevo.")
+            return
+        }
         prefs.apiKey = key
         prefs.lastAiError = ""
         keyInput.setText("")
         updateAiStatus()
-        toast(if (key.startsWith("sk-ant-")) "Clave guardada" else "Guardada, aunque no parece una clave de Anthropic")
+        toast("Clave de ${Cerebro.of(key)?.label.orEmpty()} guardada")
     }
 
     // ---------------------------------------------------------------- Voz
@@ -1018,8 +1044,8 @@ class MainActivity : Activity() {
             toast("Pega la clave primero")
             return
         }
-        if (key.startsWith("sk-ant-")) {
-            toast("Esa es una clave de Anthropic: va en \"Cerebro con IA\". Aquí va la de ElevenLabs.")
+        if (key.startsWith("sk-ant-") || key.startsWith("AIza") || key.startsWith("AQ.")) {
+            toast("Esa es una clave de Claude o de Gemini: va en \"Cerebro con IA\". Aquí va la de ElevenLabs.")
             return
         }
         if (key.any { it.code !in 33..126 }) {

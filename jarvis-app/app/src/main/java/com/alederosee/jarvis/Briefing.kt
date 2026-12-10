@@ -209,7 +209,17 @@ object Briefing {
         Habla con emoción, como en una conversación de verdad: alegría con las buenas noticias, calidez al motivar, picardía al cerrar y alguna broma ligera si viene al caso, sin exagerar.
     """.trimIndent()
 
-    fun aiPrompt(prefs: Prefs, d: DayData, now: Calendar, recentPhrases: List<String>): String = buildString {
+    /**
+     * Los datos del día para la IA. Con [private] (Gemini gratis, donde Google puede usar lo que se envía) no van
+     * los remitentes ni el texto de los mensajes, ni la dirección de los eventos.
+     */
+    fun aiPrompt(
+        prefs: Prefs,
+        d: DayData,
+        now: Calendar,
+        recentPhrases: List<String>,
+        private: Boolean = false,
+    ): String = buildString {
         appendLine("Fecha y hora: ${Texto.fecha(now)} de ${now.get(Calendar.YEAR)}, ${Texto.hora(now)}.")
         appendLine("Ya le di los buenos días y la hora. No repitas el saludo: empieza directo por el clima.")
         appendLine()
@@ -217,20 +227,20 @@ object Briefing {
         appendLine(weatherData(d.weather))
         appendLine()
         appendLine("AGENDA DE HOY:")
-        appendLine(agendaData(d.events))
+        appendLine(agendaData(d.events, private))
         appendLine()
         if (d.messagesSupported) {
             appendLine("MENSAJES RECIBIDOS DESDE EL ÚLTIMO INFORME:")
-            appendLine(messagesData(d))
+            appendLine(messagesData(d, private))
             appendLine()
         }
         appendLine("FRASES MOTIVACIONALES YA USADAS (no repitas ninguna ni su idea):")
         appendLine(if (recentPhrases.isEmpty()) "(ninguna todavía)" else recentPhrases.takeLast(40).joinToString("\n") { "- $it" })
         appendLine()
-        val mensajes = if (d.messagesSupported) {
-            "los mensajes, agrupados por aplicación y destacando lo que parezca importante o urgente; "
-        } else {
-            ""
+        val mensajes = when {
+            !d.messagesSupported -> ""
+            private -> "cuántos mensajes recibió en cada aplicación (por privacidad no sabes de quién son ni qué dicen); "
+            else -> "los mensajes, agrupados por aplicación y destacando lo que parezca importante o urgente; "
         }
         appendLine(
             "Escribe, en este orden: el clima con un consejo práctico si corresponde; la agenda; $mensajes" +
@@ -256,19 +266,27 @@ object Briefing {
         return parts.joinToString(" ")
     }
 
-    private fun agendaData(events: List<Evento>?): String {
+    internal fun agendaData(events: List<Evento>?, private: Boolean): String {
         if (events == null) return "Sin acceso al calendario."
         if (events.isEmpty()) return "Sin eventos."
         return events.take(12).joinToString("\n") { e ->
             val time = if (e.allDay) "Todo el día" else "${Texto.hora(e.begin)} a ${Texto.hora(e.end)}"
-            val where = if (e.location.isNotBlank()) " (en ${e.location})" else ""
+            val where = if (e.location.isNotBlank() && !private) " (en ${e.location})" else ""
             "- $time: ${e.title}$where"
         }
     }
 
-    private fun messagesData(d: DayData): String {
+    internal fun messagesData(d: DayData, private: Boolean): String {
         if (d.messages.isEmpty()) {
             return if (d.listenerOn) "Ninguno." else "Sin acceso a las notificaciones."
+        }
+        if (private) {
+            // Solo cuántos: ni quién escribió ni qué dice.
+            return d.messages.groupBy { it.app }.entries.sortedByDescending { it.value.size }.joinToString("\n") { (app, list) ->
+                val chats = list.map { it.title }.distinct().size
+                "- $app: ${Texto.cuenta(list.size, "un mensaje", "mensajes")}, de " +
+                    Texto.cuenta(chats, "una conversación", "conversaciones")
+            }
         }
         return d.messages.takeLast(40).joinToString("\n") { m ->
             "- [${Texto.hora(m.time)}] ${m.app}, ${m.title}: ${m.text.take(160)}"
