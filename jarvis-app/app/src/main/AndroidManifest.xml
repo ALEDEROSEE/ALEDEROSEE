@@ -102,6 +102,41 @@
             android:name=".RecordatorioReceiver"
             android:exported="false" />
 
+        <!-- Jarvis habla con la app cerrada: los recordatorios en voz alta y las buenas noches -->
+        <service
+            android:name=".HablaService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+
+        <receiver
+            android:name=".NocheReceiver"
+            android:exported="false" />
+
+        <!-- El widget de la pantalla de inicio -->
+        <receiver
+            android:name=".JarvisWidget"
+            android:exported="true"
+            android:label="@string/widget_nombre">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_jarvis_info" />
+        </receiver>
+
+        <!-- El botón de los ajustes rápidos -->
+        <service
+            android:name=".JarvisTile"
+            android:exported="true"
+            android:icon="@drawable/ic_mic"
+            android:label="@string/tile_nombre"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
         <receiver
             android:name=".BootReceiver"
             android:exported="true">

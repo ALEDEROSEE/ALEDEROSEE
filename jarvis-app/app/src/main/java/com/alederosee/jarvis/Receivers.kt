@@ -56,7 +56,7 @@ class AlarmReceiver : BroadcastReceiver() {
     }
 }
 
-/** Botones de la notificación: posponer y apagar. */
+/** Botones de las notificaciones: posponer y apagar la alarma, y callar a Jarvis cuando habla en segundo plano. */
 class ActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val service = AlarmService.instance
@@ -75,16 +75,21 @@ class ActionReceiver : BroadcastReceiver() {
                     AlarmScheduler.snooze(context, Prefs(context).snoozeMinutes)
                 }
             }
+            CALLAR -> HablaService.instancia?.callar()
         }
     }
 
     companion object {
         const val DISMISS = "com.alederosee.jarvis.DISMISS"
         const val SNOOZE = "com.alederosee.jarvis.SNOOZE"
+        const val CALLAR = "com.alederosee.jarvis.CALLAR"
     }
 }
 
-/** Reprograma la alarma y los recordatorios después de reiniciar, actualizar la app o cambiar la hora del sistema. */
+/**
+ * Reprograma la alarma, los recordatorios y las buenas noches después de reiniciar, actualizar la app o cambiar
+ * la hora del sistema (la alarma también pone al día el widget).
+ */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
@@ -96,6 +101,7 @@ class BootReceiver : BroadcastReceiver() {
             -> {
                 AlarmScheduler.schedule(context)
                 Recordatorios.reprogramar(context)
+                Noche.programar(context)
             }
         }
     }

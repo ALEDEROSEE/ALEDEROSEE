@@ -97,6 +97,14 @@ class MainActivity : Activity() {
     private lateinit var remindersView: View
     private lateinit var aboutView: View
     private lateinit var assistantView: View
+
+    // Buenas noches.
+    private lateinit var nocheView: View
+    private lateinit var nocheHora: TextView
+    private lateinit var nocheBar: SeekBar
+    private lateinit var nocheEstado: TextView
+    private lateinit var nocheDormir: TextView
+    private lateinit var nocheUltima: TextView
     private lateinit var voiceView: View
     private lateinit var elevenView: View
     private lateinit var aiView: View
@@ -156,6 +164,7 @@ class MainActivity : Activity() {
     private val ticker = object : Runnable {
         override fun run() {
             updateNext()
+            updateNocheUltima()
             main.postDelayed(this, 30_000L)
         }
     }
@@ -166,6 +175,8 @@ class MainActivity : Activity() {
         setContentView(buildUi())
         speaker = Speaker(this) { ok -> onVoiceReady(ok) }
         AlarmScheduler.schedule(this)
+        // Si Android borró las alarmas de la app (por ejemplo, al forzar su cierre), vuelven a quedar listas.
+        Noche.programar(this)
         val app = applicationContext
         Thread { Recordatorios.reprogramar(app) }.start()
         if (Build.VERSION.SDK_INT >= 33 && !granted(Manifest.permission.POST_NOTIFICATIONS)) {
@@ -276,6 +287,8 @@ class MainActivity : Activity() {
         content.addView(alarmView, lp(bottom = dp(14)))
         remindersView = remindersCard()
         content.addView(remindersView, lp(bottom = dp(14)))
+        nocheView = nocheCard()
+        content.addView(nocheView, lp(bottom = dp(14)))
         aboutView = aboutCard()
         content.addView(aboutView, lp(bottom = dp(14)))
         assistantView = assistantCard()
@@ -735,6 +748,7 @@ class MainActivity : Activity() {
         listOf(
             "Alarma" to alarmView,
             "Recordatorios" to remindersView,
+            "Buenas noches" to nocheView,
             "Sobre ti" to aboutView,
             "Asistente" to assistantView,
             "Voz" to voiceView,
@@ -925,6 +939,7 @@ class MainActivity : Activity() {
             add(Triple("⏰", "Despiértame mañana a las 5:45", false))
             add(Triple("🔔", "Recuérdame en 30 minutos tomar agua", false))
             add(Triple("⏱", "Pon un temporizador de 15 minutos", false))
+            add(Triple("🌙", "Dame las buenas noches a las 10:30", false))
             add(Triple("💡", "Explícame qué es una API con un ejemplo", true))
             add(Triple("📝", "Ayúdame a organizar mi tarde", true))
         }
@@ -971,14 +986,148 @@ class MainActivity : Activity() {
             lp(top = dp(10)),
         )
         addView(
+            switchRow(
+                "Decírmelos en voz alta",
+                "Además de la notificación, Jarvis te los dice por el volumen multimedia, aunque la app esté cerrada. " +
+                    "No habla si el teléfono está en silencio, en vibración, en No molestar o en una llamada.",
+                { prefs.recordatoriosVoz },
+            ) { prefs.recordatoriosVoz = it },
+            lp(top = dp(14)),
+        )
+        addView(
             label(
                 "Te avisan con una notificación a la hora exacta, aunque la app esté cerrada, y desde ahí puedes " +
                     "posponerlos 10 minutos.",
                 12f,
                 Pal.DIM,
             ),
-            lp(top = dp(8)),
+            lp(top = dp(10)),
         )
+    }
+
+    private fun nocheCard(): View = card("Buenas noches").apply {
+        addView(
+            label(
+                "Cada noche, a la hora que elijas, Jarvis te cuenta qué tienes mañana (agenda, recordatorios, clima y " +
+                    "a qué hora suena tu alarma) y te dice a qué hora acostarte para dormir lo que quieres.",
+                14f,
+            ),
+            lp(),
+        )
+        addView(
+            switchRow(
+                "Darme las buenas noches",
+                "Te llega una notificación a esa hora y, si quieres, también te lo dice en voz alta.",
+                { prefs.nocheOn },
+            ) { on ->
+                prefs.nocheOn = on
+                Noche.programar(this@MainActivity)
+                refreshNoche()
+            },
+            lp(top = dp(14)),
+        )
+        val horaRow = LinearLayout(this@MainActivity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        horaRow.addView(label("Hora de las buenas noches", 16f), lp(w = 0, weight = 1f))
+        nocheHora = smallPill("") { pickNocheTime() }.apply { contentDescription = "Cambiar la hora de las buenas noches" }
+        horaRow.addView(nocheHora, lp(w = WRAP, start = dp(8)))
+        addView(horaRow, lp(top = dp(14)))
+        val sueno = slider("Quiero dormir", Prefs.MIN_SUENO, Prefs.MAX_SUENO, prefs.horasSueno, { "$it horas" }, { horas ->
+            prefs.horasSueno = horas
+            refreshNoche()
+        })
+        nocheBar = (sueno as ViewGroup).getChildAt(1) as SeekBar
+        addView(sueno, lp())
+        nocheDormir = label("", 14f, Pal.INK)
+        addView(nocheDormir, lp(top = dp(2)))
+        addView(
+            switchRow(
+                "Decírmelo en voz alta",
+                "Por el volumen multimedia. Si el teléfono está en silencio, en vibración o en No molestar, solo te " +
+                    "llega la notificación (desde ahí también la puedes escuchar).",
+                { prefs.nocheVoz },
+            ) { prefs.nocheVoz = it },
+            lp(top = dp(14)),
+        )
+        nocheEstado = label("", 13f, Pal.DIM)
+        addView(nocheEstado, lp(top = dp(12)))
+        addView(pill("Escuchar ahora", primary = true) { probarNoche() }, lp(top = dp(12)))
+        nocheUltima = label("", 13f, Pal.DIM).apply { setTextIsSelectable(true) }
+        addView(nocheUltima, lp(top = dp(10)))
+    }
+
+    private fun refreshNoche() {
+        nocheHora.text = displayTime(prefs.nocheHour, prefs.nocheMinute)
+        if (nocheBar.progress != prefs.horasSueno - Prefs.MIN_SUENO) nocheBar.progress = prefs.horasSueno - Prefs.MIN_SUENO
+        val alarma = AlarmScheduler.nextTrigger(prefs)
+        nocheDormir.text = if (alarma == null) {
+            "Enciende tu alarma y Jarvis calculará a qué hora te conviene acostarte."
+        } else {
+            val a = Texto.calendar(alarma)
+            val c = Texto.calendar(alarma - prefs.horasSueno * 3_600_000L - Noche.PARA_DORMIRSE_MIN * 60_000L)
+            "Tu próxima alarma suena ${Texto.cuandoDia(alarma)} ${aLas(a.get(Calendar.HOUR_OF_DAY), a.get(Calendar.MINUTE))}: " +
+                "para dormir ${prefs.horasSueno} horas, acuéstate ${aLas(c.get(Calendar.HOUR_OF_DAY), c.get(Calendar.MINUTE))} " +
+                "(con ${Noche.PARA_DORMIRSE_MIN} minutos para conciliar el sueño)."
+        }
+        if (prefs.nocheOn) {
+            val at = Noche.siguiente(System.currentTimeMillis(), prefs.nocheHour, prefs.nocheMinute)
+            nocheEstado.text = "Encendidas: Jarvis te las da ${Texto.cuandoDia(at)} ${aLas(prefs.nocheHour, prefs.nocheMinute)}."
+            nocheEstado.setTextColor(Pal.CYAN)
+        } else {
+            nocheEstado.text = "Apagadas. Actívalas arriba o pídeselo a Jarvis: «dame las buenas noches a las 10:30»."
+            nocheEstado.setTextColor(Pal.DIM)
+        }
+        updateNocheUltima()
+    }
+
+    /** "a las 22:15" o "a la 1:15", con la hora como la muestra el teléfono. */
+    private fun aLas(h: Int, m: Int): String {
+        val una = if (DateFormat.is24HourFormat(this)) h == 1 else h % 12 == 1
+        return (if (una) "a la " else "a las ") + displayTime(h, m)
+    }
+
+    private fun updateNocheUltima() {
+        val ultima = prefs.lastNoche
+        nocheUltima.text = if (ultima.isBlank()) "" else "Las últimas: «$ultima»"
+        nocheUltima.visibility = if (ultima.isBlank()) View.GONE else View.VISIBLE
+    }
+
+    private fun pickNocheTime() {
+        TimePickerDialog(
+            this,
+            { _, h, m ->
+                prefs.nocheHour = h
+                prefs.nocheMinute = m
+                prefs.nocheOn = true
+                Noche.programar(this)
+                refreshAssistant()
+                refreshNoche()
+                toast("Buenas noches a las ${displayTime(h, m)}")
+            },
+            prefs.nocheHour,
+            prefs.nocheMinute,
+            DateFormat.is24HourFormat(this),
+        ).show()
+    }
+
+    /** Arma las buenas noches ahora y las dice, aunque el teléfono esté en silencio. */
+    private fun probarNoche() {
+        speaker?.stop()
+        if (!HablaService.noche(this, prueba = true)) {
+            toast("No pude empezar. Inténtalo de nuevo.")
+            return
+        }
+        toast(
+            if (HablaService.sinVolumen(this)) {
+                "Tu volumen multimedia está en cero: súbelo para escucharlas."
+            } else {
+                "Jarvis está preparando tus buenas noches…"
+            },
+        )
+        main.postDelayed({ if (!isDestroyed) updateNocheUltima() }, 20_000L)
+        main.postDelayed({ if (!isDestroyed) updateNocheUltima() }, 45_000L)
     }
 
     private fun refreshReminders() {
@@ -1123,9 +1272,9 @@ class MainActivity : Activity() {
             lp(top = dp(14)),
         )
         chatVozIaRow = switchRow(
-            "Voz de IA también en el chat",
-            "Usa tu voz de ElevenLabs al conversar. Suena mejor, pero gasta tus créditos rápido; apagado, en el chat " +
-                "habla la voz del teléfono y la voz de IA queda para la alarma.",
+            "Voz de IA también fuera de la alarma",
+            "Usa tu voz de ElevenLabs en el chat, los recordatorios y las buenas noches. Suena mejor, pero gasta tus " +
+                "créditos rápido; apagado, ahí habla la voz del teléfono y la voz de IA queda para la alarma.",
             { prefs.chatVozIa },
         ) { prefs.chatVozIa = it }.also { addView(it, lp(top = dp(14))) }
         if (MessageStore.isSupported(this@MainActivity)) {
@@ -1140,6 +1289,21 @@ class MainActivity : Activity() {
         addView(label("Ábrelo más rápido", 16f, bold = true), lp(top = dp(18)))
         addView(
             label(
+                "• El widget: tu próxima alarma y tu próximo recordatorio en la pantalla de inicio, con un botón para " +
+                    "hablarle a Jarvis.\n" +
+                    "• El botón de los ajustes rápidos (los que salen al deslizar desde arriba): un toque y te escucha, " +
+                    "sin buscar la app.",
+                13f,
+                Pal.DIM,
+            ),
+            lp(top = dp(6)),
+        )
+        val accesos = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL }
+        accesos.addView(smallPill("Poner el widget") { ponerWidget() }, lp(w = 0, weight = 1f, end = dp(6)))
+        accesos.addView(smallPill("Botón rápido") { agregarBoton() }, lp(w = 0, weight = 1f, start = dp(6)))
+        addView(accesos, lp(top = dp(10)))
+        addView(
+            label(
                 "• Mantén presionado el ícono de Jarvis: aparecen «Hablar», «Escribir» y «Mi día». Puedes arrastrarlos a " +
                     "tu pantalla de inicio.\n" +
                     "• O hazla el asistente de tu teléfono: en Ajustes > Aplicaciones > Aplicaciones predeterminadas > " +
@@ -1148,9 +1312,26 @@ class MainActivity : Activity() {
                 13f,
                 Pal.DIM,
             ),
-            lp(top = dp(6)),
+            lp(top = dp(12)),
         )
         addView(pill("Abrir los ajustes del asistente") { openAssistantSettings() }, lp(top = dp(10)))
+    }
+
+    private fun ponerWidget() {
+        if (JarvisWidget.pedirAnclar(this)) {
+            toast("Confirma en la ventana que aparece (o arrástralo a donde quieras).")
+        } else {
+            toast("Mantén presionado un espacio vacío de tu pantalla de inicio, toca «Widgets» y busca Jarvis.")
+        }
+    }
+
+    private fun agregarBoton() {
+        val pedido = JarvisTile.pedirAgregar(this) { agregado ->
+            if (agregado) toast("¡Listo! Desliza desde arriba y toca «Jarvis» para hablarle.")
+        }
+        if (!pedido) {
+            toast("Desliza dos veces desde arriba, toca el lápiz (Editar) y arrastra «Jarvis» a tus botones.")
+        }
     }
 
     private fun switchRow(title: String, detail: String, value: () -> Boolean, onChange: (Boolean) -> Unit): View {
@@ -1259,6 +1440,7 @@ class MainActivity : Activity() {
         refreshReminders()
         refreshMemories()
         refreshAssistant()
+        refreshNoche()
         lastText.text = prefs.lastBriefing.ifBlank {
             "Todavía no hay informes. Toca \"Probar alarma\" para escuchar uno ahora mismo."
         }

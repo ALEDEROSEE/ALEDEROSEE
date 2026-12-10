@@ -224,10 +224,46 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("compartirMensajes", false)
         set(v) = sp.edit().putBoolean("compartirMensajes", v).apply()
 
-    /** En el chat, hablar con la voz de IA de ElevenLabs (gasta créditos); si no, con la voz del teléfono. */
+    /**
+     * Fuera de la alarma (en el chat, los recordatorios y las buenas noches), hablar con la voz de IA de
+     * ElevenLabs (gasta créditos); si no, con la voz del teléfono.
+     */
     var chatVozIa: Boolean
         get() = sp.getBoolean("chatVozIa", false)
         set(v) = sp.edit().putBoolean("chatVozIa", v).apply()
+
+    /** Los recordatorios, además de la notificación, Jarvis los dice en voz alta. */
+    var recordatoriosVoz: Boolean
+        get() = sp.getBoolean("recordatoriosVoz", true)
+        set(v) = sp.edit().putBoolean("recordatoriosVoz", v).apply()
+
+    // --- Buenas noches: cada noche, qué tienes al día siguiente y a qué hora te conviene dormir ---
+
+    var nocheOn: Boolean
+        get() = sp.getBoolean("nocheOn", false)
+        set(v) = sp.edit().putBoolean("nocheOn", v).apply()
+
+    var nocheHour: Int
+        get() = sp.getInt("nocheHour", 22)
+        set(v) = sp.edit().putInt("nocheHour", v).apply()
+
+    var nocheMinute: Int
+        get() = sp.getInt("nocheMinute", 0)
+        set(v) = sp.edit().putInt("nocheMinute", v).apply()
+
+    /** Además de la notificación, lo dice en voz alta (si el teléfono no está en silencio). */
+    var nocheVoz: Boolean
+        get() = sp.getBoolean("nocheVoz", true)
+        set(v) = sp.edit().putBoolean("nocheVoz", v).apply()
+
+    /** Cuántas horas quieres dormir: para calcular a qué hora acostarte. */
+    var horasSueno: Int
+        get() = sp.getInt("horasSueno", 8)
+        set(v) = sp.edit().putInt("horasSueno", v.coerceIn(MIN_SUENO, MAX_SUENO)).apply()
+
+    var lastNoche: String
+        get() = sp.getString("lastNoche", "").orEmpty()
+        set(v) = sp.edit().putString("lastNoche", v).apply()
 
     /** Ya abriste el chat alguna vez (para la guía de primeros pasos). */
     var chatUsado: Boolean
@@ -265,6 +301,8 @@ class Prefs(context: Context) {
         private const val MAX_USED_PHRASES = 60
         const val MAX_MEMORIAS = 40
         const val MAX_PERFIL = 2000
+        const val MIN_SUENO = 5
+        const val MAX_SUENO = 10
 
         /** Convierte Calendar.SUNDAY..SATURDAY (1..7) a índice con lunes = 0. */
         fun dayBit(calendarDay: Int): Int = (calendarDay + 5) % 7

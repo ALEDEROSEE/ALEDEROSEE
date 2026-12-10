@@ -117,6 +117,9 @@ object Asistente {
         data class Temporizador(val segundos: Int) : Accion()
         data class Guardar(val dato: String) : Accion()
         data class Olvidar(val dato: String) : Accion()
+        data class Noches(val hora: Int, val minuto: Int) : Accion()
+        data class ActivarNoches(val activa: Boolean) : Accion()
+        data class HorasSueno(val horas: Int) : Accion()
     }
 
     /** Lo que Jarvis sabe del momento. */
@@ -180,10 +183,13 @@ object Asistente {
             Contexto(Calendar.getInstance(), null, null, emptyList(), false, false, emptyList())
         }
         val alarma = alarmaTexto(prefs)
+        val dormir = Noche.sueno(AlarmScheduler.nextTrigger(prefs), ctx.ahora.timeInMillis, prefs.horasSueno)
+            ?.let { Noche.suenoTexto(it, prefs.horasSueno, prefs.coqueta) }
+            .orEmpty()
         val key = prefs.apiKey
         val cerebro = Cerebro.of(key)
         if (cerebro == null) {
-            val (texto, acciones) = basica(prefs.name, prefs.coqueta, alarma, ctx, pregunta, conClave = false)
+            val (texto, acciones) = basica(prefs.name, prefs.coqueta, alarma, ctx, pregunta, conClave = false, dormir = dormir)
             return Respuesta(texto, acciones, porIa = false)
         }
         val gemini = cerebro == Cerebro.GEMINI
@@ -199,6 +205,7 @@ object Asistente {
             alarma = alarma,
             ctx = ctx,
             privado = privado,
+            noches = nochesTexto(prefs),
         )
         val historial = recientes(turnos, System.currentTimeMillis())
         val pool = Executors.newSingleThreadExecutor()
@@ -213,7 +220,7 @@ object Asistente {
             val cause = if (t is ExecutionException) t.cause ?: t else t
             Log.w(TAG, "El asistente no pudo usar la IA", cause)
             val motivo = if (gemini) GeminiWriter.errorText(cause) else ClaudeWriter.errorText(cause)
-            val (texto, acciones) = basica(prefs.name, prefs.coqueta, alarma, ctx, pregunta, conClave = true)
+            val (texto, acciones) = basica(prefs.name, prefs.coqueta, alarma, ctx, pregunta, conClave = true, dormir = dormir)
             Respuesta(texto, acciones, porIa = false, aviso = "${cerebro.label} no respondió: $motivo")
         } finally {
             pool.shutdownNow()
@@ -256,6 +263,7 @@ object Asistente {
         alarma: String,
         ctx: Contexto,
         privado: Boolean,
+        noches: String = "",
     ): String = buildString {
         val ahora = ctx.ahora
         appendLine(Briefing.persona(nombre, female, coqueta))
@@ -285,6 +293,7 @@ object Asistente {
         appendLine("FECHA Y HORA: ${Texto.fecha(ahora)} de ${ahora.get(Calendar.YEAR)}, ${Texto.hora(ahora)} (${iso(ahora)}).")
         appendLine("PRÓXIMOS DÍAS: " + (1..7).joinToString(", ") { i -> diaMas(ahora, i).let { "${Texto.dia(it)} ${iso(it)}" } } + ".")
         appendLine("ALARMA: $alarma")
+        if (noches.isNotBlank()) appendLine("BUENAS NOCHES: $noches")
         appendLine()
         appendLine("CLIMA:")
         appendLine(climaData(ctx.clima))
@@ -326,6 +335,10 @@ object Asistente {
         ACCION: TEMPORIZADOR MINUTOS (por ejemplo TEMPORIZADOR 10)
         ACCION: RECORDAR | dato (guarda algo de su vida que deba tener en cuenta: estudios, gustos, fechas, personas)
         ACCION: OLVIDAR | dato (borra un dato que te pidió olvidar)
+        ACCION: NOCHES HH:MM (cada día a esa hora le das las buenas noches: qué tiene mañana y a qué hora acostarse; también las enciende. Si dice una hora sin aclarar, como «a las 10:30», es de la noche: 22:30)
+        ACCION: NOCHES APAGAR
+        ACCION: NOCHES ENCENDER
+        ACCION: SUEÑO HORAS (cuántas horas quiere dormir, de 5 a 10, para calcular a qué hora acostarse; por ejemplo SUEÑO 7)
         Calcula las fechas con la fecha y hora de abajo. Si a un recordatorio le falta la hora, pregúntasela en vez de inventarla. Usa RECORDAR solo si te lo pide o si te cuenta algo importante de su vida.
         No puedes llamar, enviar mensajes, abrir otras apps ni ver la pantalla: si te lo pide, dilo con gracia.
     """.trimIndent()
@@ -410,6 +423,17 @@ object Asistente {
         return "está encendida a las $hora, ${Texto.diasSemana(prefs.days)}$proxima."
     }
 
+    /** Cómo están las buenas noches, en una frase para la IA. */
+    fun nochesTexto(prefs: Prefs): String =
+        (
+            if (prefs.nocheOn) {
+                "encendidas: cada día a las ${Texto.hora(prefs.nocheHour, prefs.nocheMinute)} le cuentas qué tiene " +
+                    "mañana y a qué hora le conviene acostarse"
+            } else {
+                "apagadas"
+            }
+        ) + "; quiere dormir ${prefs.horasSueno} horas."
+
     // ---------------------------------------------------------------- Las acciones
 
     private val LINEA_ACCION = Regex("^[\\s\\-•>]*ACCI[OÓ]N\\s*:\\s*(.+)$", RegexOption.IGNORE_CASE)
@@ -473,6 +497,24 @@ object Asistente {
             upper.startsWith("OLVIDAR") -> {
                 val dato = resto.substringAfter('|', resto).trim().take(200)
                 if (dato.isBlank()) null else Accion.Olvidar(dato)
+            }
+            upper.startsWith("NOCHE") || upper.startsWith("BUENAS NOCHE") -> {
+                val arg = (if (upper.startsWith("BUENAS")) resto.substringAfter(' ', "") else resto).trim()
+                val r = arg.uppercase(Locale.ROOT)
+                when {
+                    "APAG" in r || "DESACTIV" in r || r == "OFF" -> Accion.ActivarNoches(false)
+                    "ENCEND" in r || r.startsWith("ACTIV") || r == "ON" -> Accion.ActivarNoches(true)
+                    else -> {
+                        val hm = HORA.find(arg)
+                        val h = hm?.groupValues?.get(1)?.toIntOrNull() ?: arg.toIntOrNull()
+                        val min = hm?.groupValues?.get(2)?.toIntOrNull() ?: 0
+                        if (h != null && h in 0..23 && min in 0..59) Accion.Noches(h, min) else null
+                    }
+                }
+            }
+            upper.startsWith("SUEÑO") || upper.startsWith("SUENO") -> {
+                val n = Regex("(\\d{1,2})").find(resto)?.groupValues?.get(1)?.toIntOrNull()
+                if (n != null && n in Prefs.MIN_SUENO..Prefs.MAX_SUENO) Accion.HorasSueno(n) else null
             }
             else -> null
         }
@@ -548,6 +590,22 @@ object Asistente {
                         val n = prefs.olvidar(a.dato)
                         if (n > 0) "Lo olvidé: ${a.dato}" else "No encontré ese dato en «Sobre ti»"
                     }
+                    is Accion.Noches -> {
+                        prefs.nocheHour = a.hora
+                        prefs.nocheMinute = a.minuto
+                        prefs.nocheOn = true
+                        Noche.programar(context)
+                        "Buenas noches a las ${Texto.hora(a.hora, a.minuto)}"
+                    }
+                    is Accion.ActivarNoches -> {
+                        prefs.nocheOn = a.activa
+                        Noche.programar(context)
+                        if (a.activa) "Buenas noches encendidas · a las ${Texto.hora(prefs.nocheHour, prefs.nocheMinute)}" else "Buenas noches apagadas"
+                    }
+                    is Accion.HorasSueno -> {
+                        prefs.horasSueno = a.horas
+                        "Horas de sueño: ${a.horas}"
+                    }
                 }
             } catch (e: Exception) {
                 Log.w(TAG, "No pude hacer $a", e)
@@ -593,6 +651,7 @@ object Asistente {
         ctx: Contexto,
         pregunta: String,
         conClave: Boolean,
+        dormir: String = "",
     ): Pair<String, List<Accion>> {
         val q = normal(pregunta)
         val manana = "manana" in q && "de la manana" !in q
@@ -607,6 +666,17 @@ object Asistente {
         temporizadorPedido(q)?.let { s ->
             return "Listo, $nombre: temporizador en marcha." to listOf(Accion.Temporizador(s))
         }
+        nochesPedidas(q)?.let { a ->
+            val dicho = when {
+                a is Accion.Noches && coqueta ->
+                    "[softly] Hecho, corazón: cada noche a las ${Texto.hora(a.hora, a.minuto)} paso a darle las buenas noches."
+                a is Accion.Noches -> "Hecho, $nombre: cada noche a las ${Texto.hora(a.hora, a.minuto)} le daré las buenas noches."
+                a is Accion.ActivarNoches && a.activa ->
+                    if (coqueta) "[playfully] Hecho, corazón: desde hoy paso cada noche a darle las buenas noches." else "Hecho, $nombre: desde hoy le daré las buenas noches cada día."
+                else -> if (coqueta) "[sighs] Está bien, corazón: ya no paso a darle las buenas noches." else "Entendido, $nombre: ya no le daré las buenas noches."
+            }
+            return dicho to listOf(a)
+        }
         val texto = when {
             has(q, "que hora es", "la hora", "hora es") -> "Son las ${Texto.hora(ctx.ahora)}, $nombre."
             has(q, "que dia es", "que fecha", "fecha de hoy", "dia es hoy") ->
@@ -619,6 +689,10 @@ object Asistente {
             has(q, "agenda", "que tengo", "tengo hoy", "tengo manana", "pendiente", "evento", "clase", "reunion", "calendario", "que hago") ->
                 agendaTexto(ctx, manana)
             has(q, "gracias") -> if (coqueta) "[softly] Siempre a sus órdenes, corazón." else "Para servirle, $nombre."
+            has(q, "buenas noches", "a dormir", "hora de dormir", "a que hora duermo", "a que hora me acuesto", "a que hora me duermo") -> {
+                val sueno = dormir.ifBlank { "Mañana no tiene alarma, así que duerma lo que necesite." }
+                if (coqueta) "[softly] Buenas noches, corazón. $sueno Que sueñe bonito." else "Buenas noches, $nombre. $sueno Que descanse."
+            }
             has(q, "hola", "buenas", "buenos dias", "hey", "oye") ->
                 if (coqueta) "[playfully] Hola, corazón. Aquí estoy, como siempre." else "Hola, $nombre. Aquí estoy."
             conClave ->
@@ -697,6 +771,36 @@ object Asistente {
         if (tarde && h in 1..11) h += 12
         if (m.groupValues[4] == "am" && h == 12) h = 0
         return if (h in 0..23 && min in 0..59) h to min else null
+    }
+
+    private val NOCHES_HORA = Regex(
+        "\\b(activa|activame|enciende|prende|pon|ponme|programa|dame|cambia|mueve)\\b\\D{0,20}buenas noches\\D{0,15}?" +
+            "(\\d{1,2})(?:(?::| y )(\\d{2}|media|cuarto))?(?: ?(am|pm|de la manana|de la tarde|de la noche))?",
+    )
+    private val NOCHES_ON = Regex("\\b(activa|activame|enciende|prende)\\b\\D{0,20}buenas noches")
+    private val NOCHES_OFF = Regex("\\b(apaga|apagame|desactiva|quita|cancela)\\b\\D{0,20}buenas noches|\\bya no\\b.{0,25}buenas noches")
+
+    /**
+     * "dame las buenas noches a las 10:30" (sin aclarar, de la noche: 22:30), "activa mis buenas noches" o
+     * "apaga las buenas noches". null si no pide nada de eso (un simple "buenas noches" es un saludo).
+     */
+    internal fun nochesPedidas(q: String): Accion? {
+        if (NOCHES_OFF.containsMatchIn(q)) return Accion.ActivarNoches(false)
+        val m = NOCHES_HORA.find(q) ?: return if (NOCHES_ON.containsMatchIn(q)) Accion.ActivarNoches(true) else null
+        var h = m.groupValues[2].toIntOrNull() ?: return null
+        val min = when (val x = m.groupValues[3]) {
+            "" -> 0
+            "media" -> 30
+            "cuarto" -> 15
+            else -> x.toIntOrNull() ?: return null
+        }
+        when (m.groupValues[4]) {
+            "am", "de la manana" -> if (h == 12) h = 0
+            "pm", "de la tarde", "de la noche" -> if (h in 1..11) h += 12
+            // Sin aclarar: de 6 a 11 es de la noche; las 12, medianoche; de 0 a 5, de madrugada.
+            else -> if (h in 6..11) h += 12 else if (h == 12) h = 0
+        }
+        return if (h in 0..23 && min in 0..59) Accion.Noches(h, min) else null
     }
 
     private val PIDE_TEMPORIZADOR = Regex("(temporizador|timer|cronometro)\\D{0,20}(\\d{1,3})\\s*(seg|min|hora)?")

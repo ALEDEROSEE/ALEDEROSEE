@@ -15,12 +15,33 @@ La voz es la del motor de texto a voz del teléfono, ajustada (voz grave, ritmo 
 Toca **Hablar con Jarvis** (o **Escribirle**) en la pantalla principal y pregúntale lo que quieras, como a una persona. Te responde en voz alta y por escrito, con la personalidad que elegiste (coqueta y bromista, elegante o el mayordomo clásico).
 
 - **Conoce tu día**: tu agenda de los próximos 7 días, el clima de hoy y de mañana, tu alarma, tus recordatorios y, en la versión completa, los mensajes de las últimas 24 horas.
-- **Hace cosas por ti**: «despiértame a las 5:45» cambia la alarma, «recuérdame en 20 minutos sacar la ropa» o «recuérdame el viernes a las 8 llevar el proyecto» crea un recordatorio (te avisa con una notificación aunque la app esté cerrada, y desde ahí lo pospones 10 minutos), «temporizador de 10 minutos» lo pone en el reloj del teléfono. Lo que hizo aparece con ✓ debajo de su respuesta.
+- **Hace cosas por ti**: «despiértame a las 5:45» cambia la alarma, «recuérdame en 20 minutos sacar la ropa» o «recuérdame el viernes a las 8 llevar el proyecto» crea un recordatorio (a la hora te lo dice en voz alta y te avisa con una notificación aunque la app esté cerrada; desde ahí lo pospones 10 minutos), «dame las buenas noches a las 10:30» activa las [buenas noches](#buenas-noches), «temporizador de 10 minutos» lo pone en el reloj del teléfono. Lo que hizo aparece con ✓ debajo de su respuesta.
 - **Te conoce**: en la tarjeta **Sobre ti** le cuentas qué estudias, tus horarios y tus metas; y si al conversar le dices «recuerda que…», lo guarda ahí (con «olvida que…» lo borra). Lo usa al conversar y en el informe de la mañana, que además te menciona los recordatorios del día.
 - **Ayuda con todo lo demás**: explicaciones, ideas, resúmenes, organizar tu tarde o una frase para motivarte. Para eso necesita el *cerebro con IA* (la clave gratis de Gemini). Sin clave responde lo básico con los datos del teléfono: la hora, el clima, tu agenda, tus mensajes, tu alarma y tus recordatorios, y entiende «despiértame a las…» y «temporizador de…».
 - **Por voz**: el micrófono usa el reconocimiento de voz de Google del teléfono. Con *Conversación continua*, cuando termina de responderte en voz alta te vuelve a escuchar, como en una llamada; di «gracias» o «chao» para terminar. En el chat habla por el volumen **multimedia** (no el de la alarma) y puedes silenciarla con el parlante de arriba. Toca una respuesta para oírla otra vez y mantenla presionada para copiarla.
-- **Ábrelo rápido**: mantén presionado el ícono de Jarvis y aparecen los atajos *Hablar*, *Escribir* y *Mi día* (puedes arrastrarlos a la pantalla de inicio). También puedes elegirla como **asistente digital** del teléfono (*Ajustes > Aplicaciones > Aplicaciones predeterminadas > Asistente digital*) y abrirla manteniendo presionado el botón de inicio o el de encendido, según el teléfono. Algunos teléfonos no la muestran en esa lista.
+- **Ábrelo rápido**: con el [widget](#widget-y-botón-rápido) de la pantalla de inicio o el botón de los ajustes rápidos, un toque y te escucha. También puedes mantener presionado el ícono de Jarvis: aparecen los atajos *Hablar*, *Escribir* y *Mi día* (puedes arrastrarlos a la pantalla de inicio). También puedes elegirla como **asistente digital** del teléfono (*Ajustes > Aplicaciones > Aplicaciones predeterminadas > Asistente digital*) y abrirla manteniendo presionado el botón de inicio o el de encendido, según el teléfono. Algunos teléfonos no la muestran en esa lista.
 - La conversación se guarda en el teléfono (los últimos 80 mensajes; la borras desde el menú ⋮ del chat). A la IA solo se le envían los mensajes de las últimas 6 horas.
+
+## Buenas noches
+
+Cada noche, a la hora que elijas, Jarvis te cuenta qué tienes mañana (tu agenda, tus recordatorios, el clima si hay que prepararse y a qué hora suena tu alarma) y te dice a qué hora acostarte para dormir las horas que quieres. Viene apagada: se enciende en la tarjeta **Buenas noches** o pidiéndoselo al chat.
+
+- **La hora de dormir**: eliges cuántas horas quieres dormir (de 5 a 10) y Jarvis la calcula desde tu próxima alarma, con 15 minutos para conciliar el sueño. Si ya se pasó, te dice cuánto alcanzas a dormir si te acuestas ya.
+- **Cómo llega**: una notificación sin sonido con el botón *Escuchar* y, si dejas activado *Decírmelo en voz alta*, Jarvis te lo dice por el volumen **multimedia**. No habla con el teléfono en silencio, en vibración, en No molestar o en una llamada: ahí solo llega la notificación.
+- **Con o sin IA**: con el cerebro con IA lo dice a su manera y con su personalidad; sin clave, con frases propias.
+- **Por el chat**: «dame las buenas noches a las 10:30» (sin aclarar, es de la noche), «apaga las buenas noches» o «quiero dormir 7 horas». Al decirle «buenas noches» o preguntarle «¿a qué hora me acuesto?», te responde con tu hora de dormir.
+- **Escuchar ahora** las arma y las dice en el momento, aunque el teléfono esté en silencio.
+
+## Recordatorios en voz alta
+
+Cuando llega la hora de un recordatorio, además de la notificación, Jarvis te lo dice en voz alta aunque la app esté cerrada: «Sam, le recuerdo: sacar la ropa». Habla por el volumen multimedia y baja la música mientras tanto; la notificación *Jarvis le está hablando* tiene un botón **Callar**. No habla con el teléfono en silencio, en vibración, en No molestar o en una llamada, ni por los recordatorios que se pasaron con el teléfono apagado. Se apaga en la tarjeta **Recordatorios** (*Decírmelos en voz alta*).
+
+Fuera de la alarma habla la voz del teléfono. Si tienes la voz de IA de ElevenLabs y activas *Voz de IA también fuera de la alarma* (tarjeta **Asistente**), los recordatorios, las buenas noches y el chat usan esa voz, que gasta créditos.
+
+## Widget y botón rápido
+
+- **Widget** (4 × 2): tu próxima alarma, tu próximo recordatorio y botones para hablarle a Jarvis, escribirle o preguntarle cómo viene tu día; al tocar la hora se abre la app. Se pone con **Poner el widget** (tarjeta **Asistente**) o manteniendo presionado un espacio vacío de la pantalla de inicio > *Widgets* > *Jarvis*. No gasta batería: se actualiza cuando cambias la alarma o un recordatorio, y una vez pasada la medianoche.
+- **Botón de los ajustes rápidos** (los que salen al deslizar desde arriba): un toque y Jarvis te escucha, sin buscar la app; con el teléfono bloqueado, primero pide desbloquearlo. En Android 13 o superior, **Botón rápido** (tarjeta **Asistente**) lo agrega; en los demás, desliza dos veces desde arriba, toca el lápiz (*Editar*) y arrastra *Jarvis* a tus botones.
 
 ## Instalarla
 
@@ -68,7 +89,7 @@ La pantalla principal trae una guía de **Primeros pasos** que marca lo que ya h
 4. Pega la clave gratis de Gemini en *Cerebro con IA* para que converse de todo.
 5. Cuéntale sobre ti en *Sobre ti* y háblale con **Hablar con Jarvis**.
 
-Debajo, **Qué le puedes pedir** tiene ejemplos que se tocan para probarlos, y la fila de accesos de arriba salta a cada sección (Alarma, Recordatorios, Sobre ti, Asistente, Voz…).
+Debajo, **Qué le puedes pedir** tiene ejemplos que se tocan para probarlos, y la fila de accesos de arriba salta a cada sección (Alarma, Recordatorios, Buenas noches, Sobre ti, Asistente, Voz…).
 
 Cada vez que se sube un cambio a `jarvis-app/`, GitHub Actions compila las dos APK y reemplaza las de la página de descargas.
 
@@ -157,9 +178,9 @@ Con cualquiera de las dos, si la IA no responde en unos 35 segundos o hay un err
 - Los ajustes, la clave y los mensajes capturados se guardan solo en el almacenamiento privado de la app.
 - Los mensajes se guardan como máximo 36 horas y se borran al apagar la alarma con *Ya estoy despierto*.
 - El clima se consulta a [Open-Meteo](https://open-meteo.com) con el nombre de tu ciudad (sin clave ni cuenta).
-- Solo si guardas una clave de IA, cada mañana se envían datos del día para redactar el informe, y al conversar se envían tu pregunta y la conversación de las últimas 6 horas. A Claude (Anthropic): el clima, tus eventos, tus recordatorios, lo que escribiste en *Sobre ti* y, en la versión completa, los mensajes recibidos (remitente y texto). A Gemini (Google): lo mismo, pero de tus eventos solo el título y la hora, y de tus mensajes solo cuántos recibiste en cada app (salvo que actives *Contarle tus mensajes a Gemini*); en su plan gratis, Google puede usarlo para mejorar sus productos y algunas personas pueden leerlo.
+- Solo si guardas una clave de IA, cada mañana se envían datos del día para redactar el informe; con las buenas noches encendidas, cada noche se envían los del día siguiente (eventos, recordatorios, clima y hora de la alarma); y al conversar se envían tu pregunta y la conversación de las últimas 6 horas. A Claude (Anthropic): el clima, tus eventos, tus recordatorios, lo que escribiste en *Sobre ti* y, en la versión completa, los mensajes recibidos (remitente y texto). A Gemini (Google): lo mismo, pero de tus eventos solo el título y la hora, y de tus mensajes solo cuántos recibiste en cada app (salvo que actives *Contarle tus mensajes a Gemini*); en su plan gratis, Google puede usarlo para mejorar sus productos y algunas personas pueden leerlo.
 - La conversación del chat, tus recordatorios y *Sobre ti* se guardan solo en el teléfono.
-- Solo si guardas una clave de ElevenLabs y eliges una voz de IA, todo lo que dice Jarvis (el informe con el clima, tus eventos y, en la versión completa, tus mensajes) se envía a ElevenLabs para convertirlo en audio. Hasta 60 frases cortas quedan en el caché de la app.
+- Solo si guardas una clave de ElevenLabs y eliges una voz de IA, lo que dice Jarvis en la alarma (el informe con el clima, tus eventos y, en la versión completa, tus mensajes) se envía a ElevenLabs para convertirlo en audio; si activas *Voz de IA también fuera de la alarma*, también el chat, los recordatorios y las buenas noches. Hasta 60 frases cortas quedan en el caché de la app.
 
 ## Firma y actualizaciones
 
@@ -207,8 +228,12 @@ Kotlin, sin librerías de AndroidX para que la APK sea liviana. Lo principal:
 | `Weather.kt`, `CalendarSource.kt`, `Messages.kt` | Fuentes de datos: Open-Meteo, calendario y mensajes guardados. |
 | `src/completa/` | Solo en la versión completa: el servicio que lee las notificaciones (`MessageListener.kt`) y su declaración en el manifiesto. |
 | `Phrases.kt` | Repertorio propio de frases motivacionales. |
-| `Asistente.kt` | El asistente: qué sabe la IA (agenda, clima, mensajes, alarma, recordatorios, *Sobre ti*), las acciones que puede pedir (alarma, recordatorio, temporizador, recordar y olvidar) y las respuestas básicas sin IA. También guarda la conversación. |
+| `Asistente.kt` | El asistente: qué sabe la IA (agenda, clima, mensajes, alarma, recordatorios, *Sobre ti*), las acciones que puede pedir (alarma, recordatorio, temporizador, buenas noches, horas de sueño, recordar y olvidar) y las respuestas básicas sin IA. También guarda la conversación. |
 | `ChatActivity.kt` | El chat: burbujas, micrófono, respuestas en voz alta, sugerencias, atajos y asistente digital del teléfono. |
-| `Recordatorios.kt` | Los recordatorios: se guardan en el teléfono y avisan con una notificación a la hora exacta, también después de reiniciar. |
+| `Recordatorios.kt` | Los recordatorios: se guardan en el teléfono y avisan con una notificación a la hora exacta (y en voz alta), también después de reiniciar. |
+| `HablaService.kt` | Jarvis habla con la app cerrada: un servicio corto que dice los recordatorios y las buenas noches por el volumen multimedia, baja la música mientras tanto y se cierra solo. |
+| `Noche.kt` | Las buenas noches: cuándo, qué tienes mañana, a qué hora acostarte, el texto (con IA o con frases propias) y la notificación. |
+| `JarvisWidget.kt`, `res/layout/widget_jarvis.xml` | El widget de la pantalla de inicio. |
+| `JarvisTile.kt` | El botón de los ajustes rápidos. |
 | `MainActivity.kt`, `AlarmActivity.kt`, `Ui.kt` | Pantallas. |
 | `instalar-jarvis-completa.bat` | Instalador para Windows de la versión completa por USB. |

@@ -19,7 +19,8 @@ data class Recordatorio(val id: Int, val cuando: Long, val texto: String)
 
 /**
  * Los recordatorios que pides al conversar ("recuérdame en 20 minutos sacar la ropa"). Se guardan en el
- * teléfono y avisan con una notificación a la hora exacta, aunque la app esté cerrada.
+ * teléfono y avisan con una notificación a la hora exacta, aunque la app esté cerrada; si lo dejas activado,
+ * Jarvis además te lo dice en voz alta.
  */
 object Recordatorios {
     private const val FILE = "recordatorios.json"
@@ -44,6 +45,7 @@ object Recordatorios {
             r
         }
         alarma(context, r)
+        JarvisWidget.actualizar(context)
         return r
     }
 
@@ -51,6 +53,7 @@ object Recordatorios {
         synchronized(lock) { guardar(context, cargar(context).filterNot { it.id == id }) }
         context.getSystemService(AlarmManager::class.java)?.cancel(intent(context, id))
         context.getSystemService(NotificationManager::class.java)?.cancel(NOTIF_BASE + id)
+        JarvisWidget.actualizar(context)
     }
 
     /**
@@ -62,20 +65,46 @@ object Recordatorios {
         pendientes(context).forEach { r -> if (r.cuando <= now) disparar(context, r.id) else alarma(context, r) }
     }
 
-    /** Llegó la hora: lo saca de la lista y avisa. Si otro aviso ya lo tomó, no hace nada. */
-    fun disparar(context: Context, id: Int) {
+    /**
+     * Llegó la hora: lo saca de la lista y avisa. Si otro aviso ya lo tomó, no hace nada. Con [hablar] (cuando
+     * llega a tiempo, no al reiniciar el teléfono) Jarvis también lo dice en voz alta.
+     */
+    fun disparar(context: Context, id: Int, hablar: Boolean = false) {
         val r = synchronized(lock) {
             val list = cargar(context)
             val r = list.firstOrNull { it.id == id } ?: return
             guardar(context, list - r)
             r
         }
-        avisar(context, r)
+        avisar(context, r, hablar)
+        JarvisWidget.actualizar(context)
     }
 
     fun posponer(context: Context, id: Int, texto: String) {
         context.getSystemService(NotificationManager::class.java)?.cancel(NOTIF_BASE + id)
         programar(context, System.currentTimeMillis() + POSPONER_MIN * 60_000L, texto)
+    }
+
+    /** Lo que dice Jarvis en voz alta cuando llega la hora de [texto]. [azar] elige la frase. */
+    internal fun frase(nombre: String, coqueta: Boolean, texto: String, azar: Int): String {
+        val t = texto.trim().trimEnd('.', '!', ' ')
+        if (t.startsWith("Se acabó el temporizador", ignoreCase = true)) {
+            return if (coqueta) "[playfully] $nombre, corazón: ${t.replaceFirstChar { it.lowercase() }}." else "$nombre, ${t.replaceFirstChar { it.lowercase() }}."
+        }
+        val frases = if (coqueta) {
+            listOf(
+                "[playfully] $nombre, le recuerdo algo: $t.",
+                "[softly] Psst, $nombre. Me pidió que le recordara esto: $t.",
+                "[cheerfully] $nombre, corazón, llegó la hora: $t.",
+            )
+        } else {
+            listOf(
+                "$nombre, le recuerdo: $t.",
+                "[warmly] $nombre, me pidió que le recordara esto: $t.",
+                "$nombre, llegó la hora: $t.",
+            )
+        }
+        return frases[Math.floorMod(azar, frases.size)]
     }
 
     internal fun siguienteId(list: List<Recordatorio>): Int {
@@ -105,7 +134,7 @@ object Recordatorios {
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
-    private fun avisar(context: Context, r: Recordatorio) {
+    private fun avisar(context: Context, r: Recordatorio, hablar: Boolean) {
         val nm = context.getSystemService(NotificationManager::class.java) ?: return
         nm.createNotificationChannel(
             NotificationChannel(CHANNEL, "Recordatorios de Jarvis", NotificationManager.IMPORTANCE_HIGH).apply {
@@ -148,6 +177,10 @@ object Recordatorios {
         } catch (e: SecurityException) {
             Log.w(TAG, "Sin permiso para mostrar el recordatorio", e)
         }
+        if (hablar && !tarde) {
+            val prefs = Prefs(context)
+            if (prefs.recordatoriosVoz) HablaService.decir(context, frase(prefs.name, prefs.coqueta, r.texto, r.id))
+        }
     }
 
     private fun cargar(context: Context): List<Recordatorio> = synchronized(lock) {
@@ -187,7 +220,7 @@ class RecordatorioReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val id = intent.getIntExtra(Recordatorios.EXTRA_ID, -1)
         when (intent.action) {
-            Recordatorios.ACTION_AVISAR -> if (id >= 0) Recordatorios.disparar(context, id)
+            Recordatorios.ACTION_AVISAR -> if (id >= 0) Recordatorios.disparar(context, id, hablar = true)
             Recordatorios.ACTION_POSPONER -> {
                 val texto = intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
                 if (texto.isNotBlank()) Recordatorios.posponer(context, id, texto)

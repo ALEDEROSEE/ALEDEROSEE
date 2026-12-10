@@ -306,6 +306,7 @@ class ChatActivity : Activity() {
         add("Despiértame a las…")
         add("Pon un temporizador de 10 minutos")
         add("Dame una frase para motivarme")
+        add("¿A qué hora me acuesto?")
         add("Ayúdame a organizar mi día")
         add("Cuéntame un chiste")
         add("¿Qué sabes de mí?")
@@ -388,6 +389,7 @@ class ChatActivity : Activity() {
             "🔔  Recordarle cosas: «recuérdame en 20 minutos sacar la ropa»",
             "⏱  Poner temporizadores: «temporizador de 10 minutos»",
             "🧠  Recordar datos suyos: «recuerda que los martes voy al gimnasio»",
+            "🌙  Darle las buenas noches: «activa mis buenas noches a las 10:30»",
             "💬  Ayudarle con tareas, ideas, explicaciones o lo que necesite",
         ).forEach { box.addView(label(it, 14f, Pal.INK), lp(bottom = dp(6))) }
         if (Cerebro.of(prefs.apiKey) == null) {

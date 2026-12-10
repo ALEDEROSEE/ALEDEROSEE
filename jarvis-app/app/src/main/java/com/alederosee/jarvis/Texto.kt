@@ -63,13 +63,39 @@ object Texto {
     }
 
     /** "hoy", "mañana" o "el lunes". */
-    fun cuandoDia(millis: Long): String {
+    fun cuandoDia(millis: Long): String = cuandoDia(millis, Calendar.getInstance())
+
+    /** "hoy", "mañana" o "el lunes", contando desde [ahora]. */
+    fun cuandoDia(millis: Long, ahora: Calendar): String {
         val target = calendar(millis)
-        val diff = ((startOfDay(target) - startOfDay(Calendar.getInstance()) + HALF_DAY) / DAY).toInt()
+        val diff = ((startOfDay(target) - startOfDay(ahora) + HALF_DAY) / DAY).toInt()
         return when (diff) {
             0 -> "hoy"
             1 -> "mañana"
             else -> "el ${dia(target)}"
+        }
+    }
+
+    /**
+     * La hora como la muestra el reloj del teléfono: ("18:30", "") con formato de 24 horas, o ("6:30", "p. m.")
+     * con el de 12.
+     */
+    fun horaReloj(h: Int, m: Int, formato24: Boolean): Pair<String, String> {
+        if (formato24) return hora(h, m) to ""
+        val h12 = if (h % 12 == 0) 12 else h % 12
+        return hora(h12, m) to (if (h < 12) "a. m." else "p. m.")
+    }
+
+    /** "8 horas", "una hora y media", "media hora": [minutos] redondeados a la media hora. */
+    fun duracion(minutos: Int): String {
+        val medias = ((minutos.coerceAtLeast(0) + 15) / 30)
+        val horas = medias / 2
+        val media = medias % 2 == 1
+        return when {
+            horas == 0 && !media -> "muy poco"
+            horas == 0 -> "media hora"
+            horas == 1 -> if (media) "una hora y media" else "una hora"
+            else -> "$horas horas" + if (media) " y media" else ""
         }
     }
 

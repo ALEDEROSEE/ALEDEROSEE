@@ -32,14 +32,17 @@ object AlarmScheduler {
         return null
     }
 
-    /** Vuelve a programar la alarma diaria. Devuelve la hora del próximo disparo. */
+    /** Vuelve a programar la alarma diaria (y pone al día el widget). Devuelve la hora del próximo disparo. */
     fun schedule(context: Context): Long? {
         val am = context.getSystemService(AlarmManager::class.java) ?: return null
         val op = alarmIntent(context, REQ_DAILY, snoozed = false)
         am.cancel(op)
-        val at = nextTrigger(Prefs(context)) ?: return null
-        set(context, am, at, op)
-        Log.i(TAG, "Alarma programada para ${Texto.hora(at)} (${Texto.cuandoDia(at)})")
+        val at = nextTrigger(Prefs(context))
+        if (at != null) {
+            set(context, am, at, op)
+            Log.i(TAG, "Alarma programada para ${Texto.hora(at)} (${Texto.cuandoDia(at)})")
+        }
+        JarvisWidget.actualizar(context)
         return at
     }
 

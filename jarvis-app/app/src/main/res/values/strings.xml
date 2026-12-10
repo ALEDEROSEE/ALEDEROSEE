@@ -9,4 +9,11 @@
     <string name="atajo_escribir_largo">Escribirle a Jarvis</string>
     <string name="atajo_dia">Mi día</string>
     <string name="atajo_dia_largo">¿Cómo viene mi día?</string>
+    <string name="widget_nombre">Jarvis: alarma y asistente</string>
+    <string name="widget_descripcion">Tu próxima alarma, tu próximo recordatorio y un botón para hablarle a Jarvis.</string>
+    <string name="widget_hora">6:30</string>
+    <string name="widget_cuando">Alarma: suena mañana</string>
+    <string name="widget_pista">Toque el micrófono y pídame lo que quiera</string>
+    <string name="tile_nombre">Jarvis</string>
+    <string name="tile_subtitulo">Hablar</string>
 </resources>
