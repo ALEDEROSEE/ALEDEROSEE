@@ -31,6 +31,14 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      # Sin llave propia, la llave de depuración se guarda entre builds para que las
+      # actualizaciones se instalen encima. GitHub borra el caché si pasan 7 días sin usarlo.
+      - name: Llave de depuración estable
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: jarvis-debug-keystore-v1
+
       - name: Llave de firma propia (opcional)
         env:
           KEYSTORE_BASE64: ${{ secrets.JARVIS_KEYSTORE_BASE64 }}
@@ -39,8 +47,8 @@ jobs:
             echo "$KEYSTORE_BASE64" | base64 --decode > app/jarvis.keystore
             echo "Se firma con la llave propia: las actualizaciones se instalan encima."
           else
-            echo "Sin secretos de firma: se usa una llave de depuración nueva en cada build."
-            echo "Para actualizar habrá que desinstalar la versión anterior (ver jarvis-app/README.md)."
+            echo "Sin secretos de firma: se usa la llave de depuración guardada en el caché."
+            echo "Si el caché se borró, la llave es nueva y habrá que desinstalar la versión anterior."
           fi
 
       - name: Compilar las dos versiones
@@ -74,6 +82,8 @@ jobs:
           2. Descarga Jarvis-completa.apk en la PC y ejecuta: \`adb install -r Jarvis-completa.apk\`
 
           Las dos de un mismo build tienen la misma firma: puedes pasar de una a otra sin desinstalar.
+
+          **Actualizar**: instálala encima de la que tienes. Si el teléfono dice que no se pudo instalar, desinstala Jarvis y vuelve a instalarla (se pierden los ajustes).
 
           Build ${GITHUB_RUN_NUMBER}, commit ${GITHUB_SHA::7}. Más detalles en jarvis-app/README.md.
           EOF
