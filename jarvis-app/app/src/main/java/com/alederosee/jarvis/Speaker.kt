@@ -147,7 +147,11 @@ class Speaker(context: Context, private val onReady: (Boolean) -> Unit) {
         engine.setPitch(prefs.pitch)
     }
 
-    /** Voces en español instaladas: primero las que funcionan sin internet, luego las masculinas y las de acento latino. */
+    /**
+     * Voces en español instaladas: primero las que funcionan sin internet, luego las del tipo elegido
+     * (masculina o femenina) y las de acento latino. Entre las femeninas va primero la más aguda (suena
+     * más joven) y entre las masculinas la más grave.
+     */
     fun spanishVoices(): List<Voice> {
         val engine = tts ?: return emptyList()
         if (!ready) return emptyList()
@@ -164,12 +168,23 @@ class Speaker(context: Context, private val onReady: (Boolean) -> Unit) {
             .sortedWith(
                 compareBy<Voice>(
                     { it.isNetworkConnectionRequired },
-                    { if (isMale(it.name)) 0 else 1 },
+                    {
+                        when (gender(prefs, it.name)) {
+                            wanted() -> 0
+                            Gender.DESCONOCIDA -> 1
+                            else -> 2
+                        }
+                    },
                     { regionRank(it.locale) },
+                    { v ->
+                        measuredPitch(prefs, v.name)?.let { hz -> if (prefs.femaleVoice) -minOf(hz, 260f) else hz } ?: 1000f
+                    },
                     { it.name },
                 ),
             )
     }
+
+    private fun wanted(): Gender = if (prefs.femaleVoice) Gender.FEMENINA else Gender.MASCULINA
 
     private fun chooseVoice(): Voice? {
         val voices = spanishVoices()
@@ -274,7 +289,7 @@ class Speaker(context: Context, private val onReady: (Boolean) -> Unit) {
             if (!wait.ok || gen != generation) return null
             val pcm = JarvisFx.readWav(file) ?: return null
             if (pcm.samples.isEmpty()) return null
-            return JarvisFx.apply(pcm)
+            return JarvisFx.apply(pcm, if (prefs.femaleVoice) JarvisFx.Preset.FEMENINA else JarvisFx.Preset.MASCULINA)
         } catch (e: InterruptedException) {
             throw e
         } catch (e: Exception) {
@@ -425,24 +440,56 @@ class Speaker(context: Context, private val onReady: (Boolean) -> Unit) {
         return out
     }
 
+    enum class Gender { MASCULINA, FEMENINA, DESCONOCIDA }
+
     companion object {
-        private const val GOOGLE_TTS = "com.google.android.tts"
-        private const val FX_PREFIX = "jarvis-fx-"
+        const val GOOGLE_TTS = "com.google.android.tts"
+
+        /** Prefijo de los audios temporales; los que queden de una sesión cortada se borran al empezar. */
+        const val FX_PREFIX = "jarvis-fx-"
+
+        /** Desde este tono (Hz) una voz se considera femenina. */
+        private const val FEMALE_HZ = 165f
 
         /**
-         * Voces masculinas conocidas: Google (es-US "esd"; es-ES "eed" y "eef"), Samsung ("SMTm") y
-         * nombres propios que usan otros motores.
+         * Pistas en el nombre, solo para cuando todavía no se midió el tono: Google (es-US "esd", es-ES
+         * "eed" y "eef" masculinas), Samsung ("SMTm"/"SMTf") y nombres propios de otros motores.
          */
         private val MALE_HINTS = listOf(
             "-esd-", "-eed-", "-eef-", "smtm", "jorge", "diego", "pablo", "enrique", "carlos", "juan", "andres",
             "alvaro",
         )
+        private val FEMALE_HINTS = listOf(
+            "-esc-", "-esf-", "-eea-", "-eec-", "smtf", "paulina", "monica", "lucia", "paloma", "dalia", "camila",
+            "elvira", "dora", "daniela", "marisol", "carmen",
+        )
 
-        /** Adivina por el nombre si la voz es masculina (los motores no lo informan). */
-        fun isMale(name: String): Boolean {
+        /** El nombre sin "-local" ni "-network": Google ofrece la misma voz con y sin internet. */
+        fun voiceKey(name: String): String = name.removeSuffix("-local").removeSuffix("-network")
+
+        /** Tono medido de la voz (o de su gemela con/sin internet), o null si no se ha medido. */
+        fun measuredPitch(prefs: Prefs, name: String): Float? {
+            val key = voiceKey(name)
+            for (candidate in listOf(name, "$key-local", "$key-network")) {
+                val hz = prefs.voicePitch(candidate)
+                if (hz > 0f) return hz
+            }
+            return null
+        }
+
+        /** Si la voz es masculina o femenina: por su tono medido o, si no se midió, por pistas del nombre. */
+        fun gender(prefs: Prefs, name: String): Gender {
+            measuredPitch(prefs, name)?.let { return if (it >= FEMALE_HZ) Gender.FEMENINA else Gender.MASCULINA }
+            return guessGender(name)
+        }
+
+        fun guessGender(name: String): Gender {
             val n = name.lowercase(Locale.ROOT)
-            if ("female" in n) return false
-            return "male" in n || MALE_HINTS.any { it in n }
+            return when {
+                "female" in n || FEMALE_HINTS.any { it in n } -> Gender.FEMENINA
+                "male" in n || MALE_HINTS.any { it in n } -> Gender.MASCULINA
+                else -> Gender.DESCONOCIDA
+            }
         }
     }
 }

@@ -16,11 +16,30 @@ import kotlin.math.sqrt
 /**
  * El "efecto Jarvis": toma la voz del motor de texto a voz y la deja más cálida y nítida, con un
  * doblaje digital sutil y una sala corta, para que suene a asistente de IA y no a lector de pantalla.
+ * También mide el tono de una voz, para saber si es femenina o masculina.
  */
 object JarvisFx {
 
     /** Audio mono de 16 bits. */
     class Pcm(val samples: ShortArray, val rate: Int)
+
+    /** Ajustes del efecto para cada tipo de voz. */
+    enum class Preset(
+        val highPassHz: Double,
+        val bodyDb: Double,
+        val presenceHz: Double,
+        val presenceDb: Double,
+        val airDb: Double,
+        val chorus: Float,
+        val double: Float,
+        val room: Float,
+    ) {
+        /** Voz grave: más cuerpo y presencia, eco digital marcado. */
+        MASCULINA(90.0, 3.5, 3200.0, 3.0, 0.0, 0.20f, 0.10f, 0.30f),
+
+        /** Voz femenina: limpia y brillante, con aire en los agudos y un eco más suave. */
+        FEMENINA(140.0, 0.0, 3500.0, 2.0, 2.5, 0.12f, 0.06f, 0.22f),
+    }
 
     /** Lee el WAV que escribe TextToSpeech.synthesizeToFile. Devuelve null si el formato no es PCM de 16 bits. */
     fun readWav(file: File): Pcm? {
@@ -61,16 +80,17 @@ object JarvisFx {
         return null
     }
 
-    fun apply(input: Pcm): Pcm {
+    fun apply(input: Pcm, preset: Preset = Preset.MASCULINA): Pcm {
         val rate = input.rate
         val n = input.samples.size + (rate * 0.35).toInt() // espacio para la cola del eco
         val x = FloatArray(n)
         for (i in input.samples.indices) x[i] = input.samples[i] / 32768f
 
-        // 1. Ecualización: sin graves sucios, con más cuerpo y más presencia.
-        Biquad.highPass(rate, 90.0, 0.707).process(x)
-        Biquad.lowShelf(rate, 200.0, 3.5).process(x)
-        Biquad.peak(rate, 3200.0, 0.9, 3.0).process(x)
+        // 1. Ecualización: sin graves sucios, con cuerpo, presencia y (en la femenina) aire.
+        Biquad.highPass(rate, preset.highPassHz, 0.707).process(x)
+        if (preset.bodyDb != 0.0) Biquad.lowShelf(rate, 200.0, preset.bodyDb).process(x)
+        Biquad.peak(rate, preset.presenceHz, 0.9, preset.presenceDb).process(x)
+        if (preset.airDb != 0.0) Biquad.highShelf(rate, minOf(8000.0, rate * 0.33), preset.airDb).process(x)
 
         // 2. Doblaje digital: una copia con un retardo que oscila despacio y otra fija, ambas suaves.
         val dry = x.copyOf()
@@ -83,14 +103,14 @@ object JarvisFx {
             val j = floor(p).toInt()
             if (j >= 0 && j + 1 < n) {
                 val f = (p - j).toFloat()
-                x[i] += CHORUS * (dry[j] * (1 - f) + dry[j + 1] * f)
+                x[i] += preset.chorus * (dry[j] * (1 - f) + dry[j + 1] * f)
             }
-            if (i >= fixed) x[i] += DOUBLE * dry[i - fixed]
+            if (i >= fixed) x[i] += preset.double * dry[i - fixed]
         }
 
         // 3. Sala corta, para el aire de "sistema".
         val wet = room(x, rate)
-        for (i in 0 until n) x[i] += ROOM * wet[i]
+        for (i in 0 until n) x[i] += preset.room * wet[i]
 
         // 4. Normaliza a -1 dB.
         var peak = 1e-6f
@@ -100,9 +120,62 @@ object JarvisFx {
         return Pcm(out, rate)
     }
 
-    private const val CHORUS = 0.20f
-    private const val DOUBLE = 0.10f
-    private const val ROOM = 0.30f
+    /**
+     * Tono (frecuencia fundamental) típico de la voz, en Hz, o null si no se pudo medir.
+     * Las voces masculinas suelen estar entre 85 y 155 Hz y las femeninas entre 165 y 255 Hz.
+     */
+    fun pitchHz(pcm: Pcm): Float? {
+        // Se trabaja a unos 8 kHz y solo con la banda donde está el tono, para ir rápido y no errar.
+        val step = max(1, pcm.rate / 8000)
+        val rate = pcm.rate / step
+        val full = FloatArray(pcm.samples.size) { pcm.samples[it] / 32768f }
+        Biquad.highPass(pcm.rate, 60.0, 0.707).process(full)
+        Biquad.lowPass(pcm.rate, 1000.0, 0.707).process(full)
+        Biquad.lowPass(pcm.rate, 1000.0, 0.707).process(full)
+        val x = FloatArray(full.size / step) { full[it * step] }
+
+        val frame = (rate * 0.04).toInt()
+        val minLag = rate / 400
+        val maxLag = rate / 70
+        val starts = (0..x.size - frame - maxLag - 1 step frame / 2).toList()
+        if (starts.isEmpty()) return null
+        val energy = DoubleArray(starts.size) { k ->
+            var e = 0.0
+            for (i in starts[k] until starts[k] + frame) e += x[i] * x[i]
+            e
+        }
+        val loudest = energy.maxOrNull() ?: return null
+        if (loudest <= 0.0) return null
+
+        val found = ArrayList<Float>()
+        val r = DoubleArray(maxLag + 2)
+        for ((k, s) in starts.withIndex()) {
+            if (energy[k] < loudest * 0.1) continue // silencio o consonante suave
+            var best = 0.0
+            for (lag in minLag..maxLag + 1) {
+                var xy = 0.0
+                var yy = 0.0
+                for (i in s until s + frame) {
+                    val y = x[i + lag]
+                    xy += x[i] * y
+                    yy += y * y
+                }
+                r[lag] = if (yy > 0) xy / sqrt(energy[k] * yy) else 0.0
+                if (lag <= maxLag && r[lag] > best) best = r[lag]
+            }
+            if (best < 0.6) continue // sin tono claro
+            // El período es el primer pico alto: así no se confunde con el doble del período.
+            for (lag in minLag + 1..maxLag) {
+                if (r[lag] >= best * 0.85 && r[lag] >= r[lag - 1] && r[lag] >= r[lag + 1]) {
+                    found += rate.toFloat() / lag
+                    break
+                }
+            }
+        }
+        if (found.size < 5) return null
+        found.sort()
+        return found[found.size / 2]
+    }
 
     /** Reverberación tipo Freeverb reducida: 4 filtros peine con amortiguación y 2 pasa-todo. */
     private fun room(x: FloatArray, rate: Int): FloatArray {
@@ -162,6 +235,14 @@ object JarvisFx {
         }
 
         companion object {
+            fun lowPass(fs: Int, f0: Double, q: Double): Biquad {
+                val w0 = 2 * PI * f0 / fs
+                val cw = cos(w0)
+                val alpha = sin(w0) / (2 * q)
+                val a0 = 1 + alpha
+                return Biquad((1 - cw) / 2 / a0, (1 - cw) / a0, (1 - cw) / 2 / a0, -2 * cw / a0, (1 - alpha) / a0)
+            }
+
             fun highPass(fs: Int, f0: Double, q: Double): Biquad {
                 val w0 = 2 * PI * f0 / fs
                 val cw = cos(w0)
@@ -191,6 +272,21 @@ object JarvisFx {
                     a * ((a + 1) - (a - 1) * cw - sq) / a0,
                     -2 * ((a - 1) + (a + 1) * cw) / a0,
                     ((a + 1) + (a - 1) * cw - sq) / a0,
+                )
+            }
+
+            fun highShelf(fs: Int, f0: Double, gainDb: Double): Biquad {
+                val a = 10.0.pow(gainDb / 40)
+                val w0 = 2 * PI * f0 / fs
+                val cw = cos(w0)
+                val sq = 2 * sqrt(a) * (sin(w0) / 2 * sqrt(2.0))
+                val a0 = (a + 1) - (a - 1) * cw + sq
+                return Biquad(
+                    a * ((a + 1) + (a - 1) * cw + sq) / a0,
+                    -2 * a * ((a - 1) + (a + 1) * cw) / a0,
+                    a * ((a + 1) + (a - 1) * cw - sq) / a0,
+                    2 * ((a - 1) - (a + 1) * cw) / a0,
+                    ((a + 1) - (a - 1) * cw - sq) / a0,
                 )
             }
         }

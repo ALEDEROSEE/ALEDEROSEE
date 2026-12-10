@@ -73,9 +73,11 @@ Si fuerzas la detención de la app, Android borra sus alarmas: ábrela una vez y
 ## La voz
 
 - Usa el motor **Servicios de voz de Google** (*Speech Services by Google*) si está instalado, aunque tu teléfono tenga otro motor predeterminado: es el que trae voces masculinas en español. Si no tienes voces en español, la app te ofrece instalarlas.
-- La voz automática es una **masculina** que funcione sin internet. En *Personalizar* la lista marca cuáles son masculinas (en Google: `esd` de Estados Unidos, `eed` y `eef` de España). Si no tienes ninguna, la app te dice cómo descargarlas: en las voces de Google, instala *Español (Estados Unidos)* o *Español (España)*.
-- **Efecto Jarvis** (activado de fábrica): la frase se genera primero a un archivo y la app la procesa antes de reproducirla: ecualización con más cuerpo y presencia, un doblaje digital sutil y una sala corta, para que suene a asistente de IA y no a lector de pantalla. Si el motor no permite generar el audio, habla sin efecto.
-- Para que suene más a Jarvis: voz masculina, tono entre 80 y 90 % y el efecto activado.
+- **Tipo de voz**: *Masculina · Jarvis* (la de fábrica, grave) o *Femenina · joven* (clara y brillante). Al cambiar de tipo, la app elige sola la mejor voz de ese tipo que funcione sin internet, ajusta el tono (85 % o 105 %) y el efecto, y Claude escribe en femenino o masculino según la voz.
+- Los nombres de las voces no dicen si son de hombre o de mujer, así que la app las **escucha**: la primera vez genera una frase con cada voz en español y mide su tono (las masculinas suelen estar por debajo de 155 Hz y las femeninas por encima de 165 Hz). Con eso marca cada voz como "masculina" o "femenina" en la lista y, entre las femeninas, pone primero la más aguda, que suena más joven.
+- Si no tienes ninguna voz del tipo elegido, la app te dice cómo descargarla: en las voces de Google, instala *Español (Estados Unidos)* o *Español (España)*.
+- **Efecto Jarvis** (activado de fábrica): la frase se genera primero a un archivo y la app la procesa antes de reproducirla, para que suene a asistente de IA y no a lector de pantalla. Con la voz masculina: más cuerpo y presencia, un doblaje digital y una sala corta. Con la femenina: más limpia y brillante, con aire en los agudos y un eco más suave. Si el motor no permite generar el audio, habla sin efecto.
+- Para que suene más a Jarvis: voz masculina, tono entre 80 y 90 % y el efecto activado. Para una voz joven y clara: femenina, tono entre 100 y 110 % y el efecto activado.
 - No es la voz de la película: esa es la de un actor real y no se puede copiar. La app busca el mismo estilo (grave, tranquilo y con un toque digital).
 - En *Personalizar* también eliges la velocidad, el tono (más bajo = más grave), tu nombre y tu ciudad.
 - Habla por el volumen de **alarma**, así que se oye aunque el volumen multimedia esté en cero. Durante la alarma lo sube al 80 % si está más bajo y luego lo devuelve a como estaba.
@@ -136,7 +138,8 @@ Kotlin, sin librerías de AndroidX para que la APK sea liviana. Lo principal:
 | `AlarmScheduler.kt` | Programa la alarma diaria con `AlarmManager.setAlarmClock`. |
 | `AlarmService.kt` | Servicio en primer plano: tono, saludo, informe, insistencia, posponer y apagar. |
 | `Speaker.kt` | La voz: motor de Google, elección de voz masculina y reproducción por el canal de alarma. |
-| `JarvisFx.kt` | El efecto Jarvis: ecualización, doblaje digital y sala corta sobre el audio de la voz. |
+| `JarvisFx.kt` | El efecto Jarvis (ecualización, doblaje digital y sala corta) y la medición del tono de una voz. |
+| `VoiceProbe.kt` | Escucha cada voz en español una vez y mide su tono, para saber si es masculina o femenina. |
 | `Briefing.kt` | Junta clima, agenda y mensajes, y arma el guion (plantilla o Claude). |
 | `ClaudeWriter.kt` | Llamada opcional a la API de Claude. |
 | `Weather.kt`, `CalendarSource.kt`, `Messages.kt` | Fuentes de datos: Open-Meteo, calendario y mensajes guardados. |

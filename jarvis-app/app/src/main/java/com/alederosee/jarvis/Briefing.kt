@@ -136,12 +136,21 @@ object Briefing {
 
     // ---------------------------------------------------------------- Con Claude
 
-    fun aiSystem(prefs: Prefs): String = """
-        Eres JARVIS, el mayordomo de inteligencia artificial de ${prefs.name}. Hablas en español latinoamericano, tratas de usted, eres elegante, preciso, leal y tienes un humor seco y sutil.
-        Tu texto se leerá en voz alta con un sintetizador justo después de que suene la alarma, así que escribe para el oído: frases cortas y naturales, sin listas, viñetas, emojis, markdown, enlaces ni abreviaturas. Escribe las horas como 9:30.
-        Usa solo los datos que te doy; nunca inventes eventos, mensajes ni clima. Si falta un dato, dilo en una frase corta.
-        No leas en voz alta códigos de verificación, contraseñas ni datos bancarios que aparezcan en los mensajes.
-    """.trimIndent()
+    fun aiSystem(prefs: Prefs): String {
+        val persona = if (prefs.femaleVoice) {
+            "Eres JARVIS, la asistente de inteligencia artificial de ${prefs.name}, con voz de mujer joven. " +
+                "Hablas en español latinoamericano, tratas de usted, eres elocuente, cálida, precisa y leal, " +
+                "con un humor ligero y sutil. Cuando hables de ti misma, usa el femenino."
+        } else {
+            "Eres JARVIS, el mayordomo de inteligencia artificial de ${prefs.name}. Hablas en español " +
+                "latinoamericano, tratas de usted, eres elegante, preciso, leal y tienes un humor seco y sutil."
+        }
+        return persona + "\n" + """
+            Tu texto se leerá en voz alta con un sintetizador justo después de que suene la alarma, así que escribe para el oído: frases cortas y naturales, sin listas, viñetas, emojis, markdown, enlaces ni abreviaturas. Escribe las horas como 9:30.
+            Usa solo los datos que te doy; nunca inventes eventos, mensajes ni clima. Si falta un dato, dilo en una frase corta.
+            No leas en voz alta códigos de verificación, contraseñas ni datos bancarios que aparezcan en los mensajes.
+        """.trimIndent()
+    }
 
     fun aiPrompt(prefs: Prefs, d: DayData, now: Calendar, recentPhrases: List<String>): String = buildString {
         appendLine("Fecha y hora: ${Texto.fecha(now)} de ${now.get(Calendar.YEAR)}, ${Texto.hora(now)}.")

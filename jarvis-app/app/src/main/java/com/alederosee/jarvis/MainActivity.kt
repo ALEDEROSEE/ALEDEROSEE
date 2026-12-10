@@ -9,6 +9,7 @@ import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
+import android.graphics.drawable.RippleDrawable
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
@@ -75,10 +76,20 @@ class MainActivity : Activity() {
     private var voiceNames: List<String?> = listOf(null)
     private var voicePos = 0
 
+    private var voiceLabels: List<String> = emptyList()
     private var voicesShown = false
+    private lateinit var maleKind: TextView
+    private lateinit var femaleKind: TextView
+    private lateinit var voiceStatus: TextView
+    private lateinit var voiceTip: TextView
+    private lateinit var pitchBar: SeekBar
 
-    /** false si el teléfono no tiene ninguna voz masculina en español. */
-    private var maleVoice = true
+    /** false si el teléfono no tiene ninguna voz del tipo elegido (masculina o femenina). */
+    private var kindAvailable = true
+
+    /** Mide el tono de las voces nuevas. Cada voz se intenta una sola vez. */
+    private var probe: VoiceProbe? = null
+    private val probeTried = mutableSetOf<String>()
 
     private val ticker = object : Runnable {
         override fun run() {
@@ -112,6 +123,8 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         main.removeCallbacksAndMessages(null)
+        probe?.cancel()
+        probe = null
         speaker?.shutdown()
         speaker = null
         super.onDestroy()
@@ -250,6 +263,14 @@ class MainActivity : Activity() {
         cityStatus = label("", 13f, Pal.DIM)
         addView(cityStatus, lp(top = dp(6)))
 
+        addView(label("Tipo de voz", 13f, Pal.DIM), lp(top = dp(14), bottom = dp(6)))
+        val kinds = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL }
+        maleKind = pill("Masculina · Jarvis") { chooseKind(female = false) }
+        femaleKind = pill("Femenina · joven") { chooseKind(female = true) }
+        kinds.addView(maleKind, lp(w = 0, weight = 1f, end = dp(6)))
+        kinds.addView(femaleKind, lp(w = 0, weight = 1f, start = dp(6)))
+        addView(kinds, lp())
+
         addView(label("Voz", 13f, Pal.DIM), lp(top = dp(14), bottom = dp(6)))
         voiceSpinner = Spinner(this@MainActivity).apply {
             background = rounded(Pal.BG, 12, Pal.LINE)
@@ -258,7 +279,15 @@ class MainActivity : Activity() {
                 override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
                     if (position == voicePos) return
                     voicePos = position
-                    prefs.voiceName = voiceNames.getOrNull(position)
+                    val name = voiceNames.getOrNull(position)
+                    prefs.voiceName = name
+                    // Si eliges una voz del otro tipo, el efecto y el estilo la siguen.
+                    when (name?.let { Speaker.gender(prefs, it) }) {
+                        Speaker.Gender.FEMENINA -> prefs.femaleVoice = true
+                        Speaker.Gender.MASCULINA -> prefs.femaleVoice = false
+                        else -> Unit
+                    }
+                    showKind()
                     speaker?.applyPrefs()
                     sample()
                 }
@@ -268,6 +297,8 @@ class MainActivity : Activity() {
         }
         addView(voiceSpinner, lp(h = dp(50)))
         setVoiceItems(listOf("Cargando voces…"), listOf(null))
+        voiceStatus = label("", 12f, Pal.DIM).apply { visibility = View.GONE }
+        addView(voiceStatus, lp(top = dp(6)))
         voiceNote = label("", 13f, Pal.WARN).apply { visibility = View.GONE }
         addView(voiceNote, lp(top = dp(8)))
         voiceFix = pill("Instalar voces en español") { installVoices() }.apply { visibility = View.GONE }
@@ -280,7 +311,7 @@ class MainActivity : Activity() {
         val fxText = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
         fxText.addView(label("Efecto Jarvis", 16f), lp())
         fxText.addView(
-            label("Le da cuerpo y nitidez a la voz, con un eco digital de asistente de IA.", 12f, Pal.DIM),
+            label("Procesa la voz para que suene a asistente de IA: más nítida y con un eco digital suave.", 12f, Pal.DIM),
             lp(top = dp(2)),
         )
         fxRow.addView(fxText, lp(w = 0, weight = 1f))
@@ -301,23 +332,17 @@ class MainActivity : Activity() {
                 prefs.speechRate = it / 100f
             }) { applyAndSample() },
         )
-        addView(
-            slider("Tono (más bajo = más grave)", 50, 150, (prefs.pitch * 100).roundToInt(), { "$it %" }, {
-                prefs.pitch = it / 100f
-            }) { applyAndSample() },
-        )
-        addView(
-            label(
-                "Para que suene más a Jarvis: elige una voz \"masculina\", deja el tono entre 80 y 90 % y " +
-                    "el efecto Jarvis activado.",
-                12f,
-                Pal.DIM,
-            ),
-            lp(top = dp(10)),
-        )
+        val pitchSlider = slider("Tono (más bajo = más grave)", 50, 150, (prefs.pitch * 100).roundToInt(), { "$it %" }, {
+            prefs.pitch = it / 100f
+        }) { applyAndSample() }
+        pitchBar = (pitchSlider as ViewGroup).getChildAt(1) as SeekBar
+        addView(pitchSlider)
+        voiceTip = label("", 12f, Pal.DIM)
+        addView(voiceTip, lp(top = dp(10)))
         addView(
             slider("Posponer", 1, 30, prefs.snoozeMinutes, { "$it min" }, { prefs.snoozeMinutes = it }),
         )
+        showKind()
     }
 
     private fun aiCard(): View = card("Cerebro con IA (opcional)").apply {
@@ -618,19 +643,80 @@ class MainActivity : Activity() {
     private fun loadVoices() {
         val sp = speaker ?: return
         val voices = sp.spanishVoices()
-        maleVoice = voices.any { Speaker.isMale(it.name) }
+        val kind = if (prefs.femaleVoice) Speaker.Gender.FEMENINA else Speaker.Gender.MASCULINA
+        kindAvailable = voices.any { Speaker.gender(prefs, it.name) == kind }
         val names = listOf<String?>(null) + voices.map { it.name }
-        if (!voicesShown || names != voiceNames) {
+        val labels = listOf("Automática (recomendada)") + voices.map { voiceLabel(it) }
+        if (!voicesShown || names != voiceNames || labels != voiceLabels) {
             voicesShown = true
-            setVoiceItems(listOf("Automática (recomendada)") + voices.map { voiceLabel(it) }, names)
+            setVoiceItems(labels, names)
             // Si apareció una voz mejor, la automática la toma.
             sp.applyPrefs()
         }
+        probeVoices(voices)
         updateVoiceNote()
+    }
+
+    /**
+     * Los nombres de las voces no dicen si son de hombre o de mujer: la app genera una frase con cada
+     * voz nueva y mide su tono. Solo las que funcionan sin internet; se hace una vez por voz.
+     */
+    private fun probeVoices(voices: List<Voice>) {
+        if (probe != null) return
+        val todo = voices
+            .filter { !it.isNetworkConnectionRequired && prefs.voicePitch(it.name) == 0f && it.name !in probeTried }
+            .map { it.name }
+        if (todo.isEmpty()) return
+        probeTried += todo
+        voiceStatus.text = "Escuchando las voces de tu teléfono para saber cuáles son femeninas y masculinas…"
+        voiceStatus.visibility = View.VISIBLE
+        probe = VoiceProbe(this, todo, { name, hz -> prefs.setVoicePitch(name, if (hz > 0f) hz else -1f) }) {
+            probe = null
+            voiceStatus.visibility = View.GONE
+            loadVoices()
+        }.also { it.start() }
+    }
+
+    /** Masculina (Jarvis) o femenina: cambia la voz automática, el tono y el efecto. */
+    private fun chooseKind(female: Boolean) {
+        if (prefs.femaleVoice != female) {
+            prefs.femaleVoice = female
+            prefs.voiceName = null
+            prefs.pitch = if (female) 1.05f else 0.85f
+            pitchBar.progress = (prefs.pitch * 100).roundToInt() - 50
+            showKind()
+            if (voiceReady == true) {
+                voicesShown = false
+                loadVoices()
+            }
+        }
+        sample()
+    }
+
+    private fun showKind() {
+        val female = prefs.femaleVoice
+        markChoice(maleKind, !female)
+        markChoice(femaleKind, female)
+        voiceTip.text = if (female) {
+            "Para una voz joven y clara: elige una \"femenina\", deja el tono entre 100 y 110 % y el efecto Jarvis activado."
+        } else {
+            "Para que suene más a Jarvis: elige una voz \"masculina\", deja el tono entre 80 y 90 % y el efecto Jarvis activado."
+        }
+    }
+
+    private fun markChoice(v: TextView, on: Boolean) {
+        v.setTextColor(if (on) Pal.BG else Pal.CYAN)
+        v.background = RippleDrawable(
+            ColorStateList.valueOf(0x5545E0FF),
+            rounded(if (on) Pal.CYAN else 0x00000000, 24, if (on) null else Pal.CYAN),
+            null,
+        )
+        v.isSelected = on
     }
 
     private fun setVoiceItems(labels: List<String>, names: List<String?>) {
         voiceNames = names
+        voiceLabels = labels
         val adapter = object : ArrayAdapter<String>(this, android.R.layout.simple_spinner_item, labels) {
             override fun getView(position: Int, convertView: View?, parent: ViewGroup): View =
                 style(super.getView(position, convertView, parent))
@@ -656,9 +742,13 @@ class MainActivity : Activity() {
     private fun voiceLabel(v: Voice): String {
         val country = v.locale.getDisplayCountry(Locale.forLanguageTag("es")).ifBlank { "general" }
         val id = v.name.substringAfter("-x-", "").substringBefore("-").ifBlank { v.name }
-        val male = if (Speaker.isMale(v.name)) " · masculina" else ""
+        val kind = when (Speaker.gender(prefs, v.name)) {
+            Speaker.Gender.FEMENINA -> " · femenina"
+            Speaker.Gender.MASCULINA -> " · masculina"
+            Speaker.Gender.DESCONOCIDA -> ""
+        }
         val net = if (v.isNetworkConnectionRequired) " · usa internet" else ""
-        return "Español ($country) · $id$male$net"
+        return "Español ($country) · $id$kind$net"
     }
 
     private fun updateVoiceNote() {
@@ -667,9 +757,11 @@ class MainActivity : Activity() {
                 "No encontré un motor de texto a voz. Instala \"Speech Services by Google\" desde Play Store."
             voiceReady == true && speaker?.missingSpanish == true ->
                 "Tu motor de voz no tiene español instalado. Instálalo para que Jarvis te hable bien."
-            voiceReady == true && !maleVoice ->
-                "No encontré una voz masculina en español. En las voces de Google, descarga " +
-                    "\"Español (Estados Unidos)\" o \"Español (España)\" y luego elige aquí una \"masculina\"."
+            voiceReady == true && !kindAvailable && probe == null -> {
+                val kind = if (prefs.femaleVoice) "femenina" else "masculina"
+                "No encontré una voz $kind en español. En las voces de Google, descarga " +
+                    "\"Español (Estados Unidos)\" o \"Español (España)\" y luego elige aquí una \"$kind\"."
+            }
             else -> null
         }
         voiceNote.visibility = if (message != null) View.VISIBLE else View.GONE

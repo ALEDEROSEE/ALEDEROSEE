@@ -59,6 +59,16 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("jarvisEffect", true)
         set(v) = sp.edit().putBoolean("jarvisEffect", v).apply()
 
+    /** true: voz femenina (joven y clara); false: la voz masculina de Jarvis. */
+    var femaleVoice: Boolean
+        get() = sp.getBoolean("femaleVoice", false)
+        set(v) = sp.edit().putBoolean("femaleVoice", v).apply()
+
+    /** Tono medido de una voz en Hz: 0 si aún no se midió, -1 si no se pudo medir. */
+    fun voicePitch(voiceName: String): Float = sp.getFloat("f0:$voiceName", 0f)
+
+    fun setVoicePitch(voiceName: String, hz: Float) = sp.edit().putFloat("f0:$voiceName", hz).apply()
+
     var snoozeMinutes: Int
         get() = sp.getInt("snooze", 9)
         set(v) = sp.edit().putInt("snooze", v).apply()
