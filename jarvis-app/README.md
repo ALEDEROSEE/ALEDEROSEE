@@ -80,6 +80,7 @@ Si fuerzas la detención de la app, Android borra sus alarmas: ábrela una vez y
 - Para que suene más a Jarvis: voz masculina, tono entre 80 y 90 % y el efecto activado. Para una voz joven y clara: femenina, tono entre 100 y 110 % y el efecto activado.
 - No es la voz de la película: esa es la de un actor real y no se puede copiar. La app busca el mismo estilo (grave, tranquilo y con un toque digital).
 - En *Personalizar* también eliges la velocidad, el tono (más bajo = más grave), tu nombre y tu ciudad.
+- **Coqueta y bromista** (activada de fábrica; solo aparece con voz de mujer): Jarvis te echa piropos, te dice "corazón" y bromea más, en el saludo, los recordatorios, las despedidas y el informe de Claude. Es un coqueteo juguetón y de buen gusto, sin doble sentido. Apágala para una asistente elegante y formal; la voz de hombre siempre es el mayordomo clásico, ahora con un poco más de humor.
 - Habla por el volumen de **alarma**, así que se oye aunque el volumen multimedia esté en cero. Durante la alarma lo sube al 80 % si está más bajo y luego lo devuelve a como estaba.
 
 ## Voz de IA con ElevenLabs (opcional)
@@ -103,10 +104,12 @@ Sin configurar nada, Jarvis arma el informe con sus propias plantillas y un repe
 
 Si pegas una clave de la API de Anthropic en la app, cada mañana **Claude** redacta el informe y una frase motivacional nueva que no repite las anteriores:
 
-- Crea la clave en [console.anthropic.com](https://console.anthropic.com), sección *API Keys*, y pégala en *Cerebro con IA*.
+- **Cómo activarlo**: entra a [platform.claude.com](https://platform.claude.com) (la consola de Claude; es una cuenta aparte de la app de Claude), compra créditos en *Billing*, crea una clave en *API Keys* y pégala en *Cerebro con IA* → *Guardar clave*. Luego toca *Probar alarma* para oír el primer informe.
+- **Cuánto cuesta**: cada informe usa unos pocos miles de tokens, así que cuesta unos centavos de dólar por mañana (normalmente menos de 2 $ al mes con una alarma diaria). Los planes de la app de Claude no pagan la API, salvo los que traen créditos de API incluidos.
+- Escribe con la personalidad que elegiste: coqueta y bromista, elegante o el mayordomo clásico.
 - Usa el modelo Claude Opus 5.5 con el SDK oficial de Java, con esfuerzo bajo para que responda rápido.
 - Tiene activado el *fallback* del lado del servidor: si el modelo declina la solicitud, la API la reintenta sola con un modelo de respaldo.
-- Si Claude no responde en unos 35 segundos o hay cualquier error, Jarvis usa la plantilla propia y la alarma sigue igual. El motivo del fallo aparece en la app.
+- Si Claude no responde en unos 35 segundos o hay cualquier error, Jarvis usa la plantilla propia y la alarma sigue igual. El motivo del fallo aparece en la app, en español (por ejemplo, si te quedaste sin saldo o la clave no es válida).
 - La API se cobra por uso en tu cuenta de Anthropic.
 
 ## Privacidad

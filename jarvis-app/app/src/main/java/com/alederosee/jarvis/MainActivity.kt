@@ -84,6 +84,8 @@ class MainActivity : Activity() {
     private lateinit var femaleKind: TextView
     private lateinit var voiceStatus: TextView
     private lateinit var voiceTip: TextView
+    /** El interruptor de la personalidad coqueta: solo se ve con voz de mujer. */
+    private var flirtyRow: View? = null
     private lateinit var pitchBar: SeekBar
 
     /** false si el teléfono no tiene ninguna voz del tipo elegido (masculina o femenina). */
@@ -348,6 +350,35 @@ class MainActivity : Activity() {
         )
         addView(fxRow, lp(top = dp(16)))
 
+        val personality = LinearLayout(this@MainActivity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val personalityText = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
+        personalityText.addView(label("Coqueta y bromista", 16f), lp())
+        personalityText.addView(
+            label(
+                "Con voz de mujer, Jarvis te echa piropos, te dice «corazón» y bromea más, también en el informe " +
+                    "de Claude. Apágalo para una asistente elegante y formal.",
+                12f,
+                Pal.DIM,
+            ),
+            lp(top = dp(2)),
+        )
+        personality.addView(personalityText, lp(w = 0, weight = 1f))
+        personality.addView(
+            themedSwitch("Coqueta y bromista").apply {
+                isChecked = prefs.flirty
+                setOnCheckedChangeListener { _, on ->
+                    prefs.flirty = on
+                    sample()
+                }
+            },
+            lp(w = WRAP, start = dp(8)),
+        )
+        flirtyRow = personality
+        addView(personality, lp(top = dp(16)))
+
         addView(
             slider("Velocidad", 50, 150, (prefs.speechRate * 100).roundToInt(), { "$it %" }, {
                 prefs.speechRate = it / 100f
@@ -480,8 +511,10 @@ class MainActivity : Activity() {
         addView(
             label(
                 "Con una clave de la API de Anthropic, Claude redacta cada mañana un informe distinto, " +
-                    "con una frase motivacional nueva que no repite. Sin clave, Jarvis usa su propio " +
-                    "repertorio de ${Phrases.size} frases: una distinta cada día.",
+                    "con la personalidad que elegiste y una frase motivacional nueva que no repite. Sin clave, " +
+                    "Jarvis usa su propio repertorio de ${Phrases.size} frases: una distinta cada día. " +
+                    "Para activarlo: entra a platform.claude.com con tu cuenta, compra créditos en Billing, crea " +
+                    "una clave en API Keys y pégala aquí. Es aparte de la app de Claude y se paga por uso.",
                 14f,
             ),
             lp(),
@@ -512,8 +545,7 @@ class MainActivity : Activity() {
                     (if (MessageStore.isSupported(this@MainActivity)) " y los mensajes recibidos (remitente y texto)" else "") +
                     " para redactar el informe. Sin clave, solo sale del " +
                     "teléfono la consulta del clima (a Open-Meteo, con tu ciudad). La clave se guarda solo en " +
-                    "este teléfono y la API se cobra por uso en tu cuenta de Anthropic. Créala en " +
-                    "console.anthropic.com, en la sección API Keys.",
+                    "este teléfono y la API se cobra por uso en tu cuenta de Anthropic.",
                 12f,
                 Pal.DIM,
             ),
@@ -654,9 +686,13 @@ class MainActivity : Activity() {
         updateNext()
         if (speak && at != null && voiceReady == true) {
             val c = Texto.calendar(at)
+            val cuando = "${Texto.cuandoDia(at)} a ${Texto.lasHora(c.get(Calendar.HOUR_OF_DAY), c.get(Calendar.MINUTE))}"
             speaker?.speak(
-                "Entendido, ${prefs.name}. Lo despertaré ${Texto.cuandoDia(at)} a " +
-                    "${Texto.lasHora(c.get(Calendar.HOUR_OF_DAY), c.get(Calendar.MINUTE))}.",
+                if (prefs.coqueta) {
+                    "[playfully] Hecho, ${prefs.name}: $cuando me tiene a su lado. [softly] Puntual, como siempre."
+                } else {
+                    "Entendido, ${prefs.name}. Su alarma sonará $cuando."
+                },
                 flush = true,
             )
         }
@@ -704,11 +740,15 @@ class MainActivity : Activity() {
     private fun sample(phone: Boolean = false) {
         if (voiceReady != true) return
         warnIfSilent()
-        val text = if (!phone && prefs.tonesOn) {
-            "[cheerfully] ¡Hola, ${prefs.name}! Así le voy a hablar cada mañana. " +
-                "[playfully] Y si se queda dormido, lo molestaré hasta que se levante. [laughs]"
-        } else {
-            "Así sonará mi voz cada mañana, ${prefs.name}."
+        // Las etiquetas de tono solo las oye la voz de IA; las otras voces las quitan.
+        val text = when {
+            prefs.coqueta ->
+                "[softly] Hola, ${prefs.name}. Desde hoy seré lo primero que escuche cada mañana. " +
+                    "[playfully] Y si se vuelve a dormir, le insistiré con mucho cariño. [laughs]"
+            !phone && prefs.tonesOn ->
+                "[cheerfully] ¡Hola, ${prefs.name}! Así le voy a hablar cada mañana. " +
+                    "[playfully] Y si se vuelve a dormir, le insistiré hasta que se levante. [laughs]"
+            else -> "Así sonará mi voz cada mañana, ${prefs.name}."
         }
         speaker?.speak(text, flush = true, phoneVoice = phone) {
             // Si ElevenLabs falló, que se vea el motivo.
@@ -854,6 +894,7 @@ class MainActivity : Activity() {
         val female = prefs.femaleVoice
         markChoice(maleKind, !female)
         markChoice(femaleKind, female)
+        flirtyRow?.visibility = if (female) View.VISIBLE else View.GONE
         val cloud = cloudActive()
         voiceHead.text = if (cloud) "Voz del teléfono (respaldo)" else "Voz"
         voiceTip.text = when {

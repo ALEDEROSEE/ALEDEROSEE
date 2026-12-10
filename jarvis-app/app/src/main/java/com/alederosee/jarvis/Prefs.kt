@@ -64,6 +64,15 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("femaleVoice", false)
         set(v) = sp.edit().putBoolean("femaleVoice", v).apply()
 
+    /** Con voz de mujer: una Jarvis coqueta y bromista (true) o elegante y formal (false). */
+    var flirty: Boolean
+        get() = sp.getBoolean("flirty", true)
+        set(v) = sp.edit().putBoolean("flirty", v).apply()
+
+    /** true si Jarvis habla con su personalidad coqueta: voz de mujer y la opción activada. */
+    val coqueta: Boolean
+        get() = femaleVoice && flirty
+
     /** Clave de la API de ElevenLabs (opcional) para hablar con una voz de IA. */
     var elevenKey: String
         get() = sp.getString("elevenKey", "").orEmpty()

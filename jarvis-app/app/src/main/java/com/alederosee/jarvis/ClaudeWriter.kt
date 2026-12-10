@@ -5,7 +5,11 @@ import com.anthropic.models.beta.AnthropicBeta
 import com.anthropic.models.beta.messages.BetaOutputConfig
 import com.anthropic.models.beta.messages.BetaStopReason
 import com.anthropic.models.beta.messages.MessageCreateParams
+import java.io.IOException
+import java.net.SocketTimeoutException
 import java.time.Duration
+import java.util.Locale
+import java.util.concurrent.TimeoutException
 
 /**
  * El "cerebro" opcional de Jarvis: Claude redacta el informe de la mañana y una frase nueva cada día.
@@ -46,6 +50,32 @@ object ClaudeWriter {
             return parse(text)
         } finally {
             client.close()
+        }
+    }
+
+    /** Explica en español los errores más comunes al llamar a Claude, para mostrarlos en la app. */
+    fun errorText(t: Throwable): String {
+        // El error de verdad puede venir envuelto en otro (por ejemplo, sin red).
+        val chain = generateSequence(t) { it.cause }.take(5).toList()
+        val raw = t.message?.takeIf { it.isNotBlank() } ?: t.javaClass.simpleName
+        val m = chain.joinToString(" ") { it.message.orEmpty() }.lowercase(Locale.ROOT)
+        val types = chain.map { it.javaClass.simpleName }
+        return when {
+            "credit balance" in m || "billing" in m ->
+                "no hay saldo en tu cuenta de la API de Anthropic: compra créditos en platform.claude.com, en Billing"
+            "x-api-key" in m || "authentication" in m || "UnauthorizedException" in types ->
+                "la clave no es válida: crea otra en platform.claude.com, en API Keys"
+            "PermissionDeniedException" in types || "permission_error" in m ->
+                "la clave no tiene permiso para usar Claude"
+            "rate limit" in m || "rate_limit" in m || "RateLimitException" in types ->
+                "Claude recibió demasiadas peticiones; mañana lo intento otra vez"
+            "overloaded" in m || "InternalServerException" in types ->
+                "Claude estaba saturado en ese momento"
+            chain.any { it is TimeoutException || it is SocketTimeoutException } || "timed out" in m || "timeout" in m ->
+                "Claude tardó demasiado en responder"
+            chain.any { it is IOException } || "unable to resolve host" in m || "failed to connect" in m ->
+                "no había conexión a internet"
+            else -> raw.take(200)
         }
     }
 

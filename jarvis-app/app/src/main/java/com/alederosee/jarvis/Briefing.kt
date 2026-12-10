@@ -24,21 +24,45 @@ object Briefing {
     fun greeting(prefs: Prefs, now: Calendar = Calendar.getInstance()): String {
         val h = now.get(Calendar.HOUR_OF_DAY)
         val m = now.get(Calendar.MINUTE)
-        val extra = listOf(
-            "Es hora de despertar.",
-            "[playfully] Hora de ponerse en marcha.",
-            "[warmly] Un nuevo día lo espera.",
-            "[playfully] Todos los sistemas están listos; solo falta usted.",
-        ).random()
+        val extra = (if (prefs.coqueta) HOLA_COQUETA else HOLA).random()
         // Las etiquetas entre corchetes son tonos para la voz de IA; las demás voces y la pantalla las quitan.
         return "[cheerfully] ${Texto.saludo(h)}, ${prefs.name}. ${Texto.sonLas(h, m)} del ${Texto.fecha(now)}. $extra"
     }
 
-    fun snoozeReminder(prefs: Prefs): String = listOf(
-        "[playfully] ${prefs.name}, se acabaron sus ${prefs.snoozeMinutes} minutos extra. Ahora sí, arriba.",
-        "[sighs] Tiempo cumplido, ${prefs.name}. Le recuerdo que el día no se va a conquistar solo.",
-        "[mischievously] ${prefs.name}, prometí despertarlo y yo siempre cumplo. Es hora de levantarse.",
-    ).random()
+    fun snoozeReminder(prefs: Prefs): String =
+        (if (prefs.coqueta) POSPUESTA_COQUETA else POSPUESTA).random()
+            .replace("{n}", prefs.name)
+            .replace("{m}", prefs.snoozeMinutes.toString())
+
+    // Frases de Jarvis según su personalidad: elegante o, con voz de mujer, coqueta y bromista.
+    // {n} es el nombre y {m}, los minutos de la pospuesta.
+
+    internal val HOLA = listOf(
+        "Es hora de despertar.",
+        "[playfully] Hora de ponerse en marcha.",
+        "[warmly] Un nuevo día le espera.",
+        "[playfully] Todos los sistemas están listos; solo falta usted.",
+    )
+
+    internal val HOLA_COQUETA = listOf(
+        "[playfully] Abra esos ojitos, corazón: el día ya le está esperando. [softly] Y yo también.",
+        "[mischievously] Le confieso algo: me encanta ser lo primero que escucha cada mañana. [chuckles] Ahora, arriba.",
+        "[softly] Despierte, cariño, que tengo muchas cosas que contarle. [playfully] Y no todas son del clima.",
+        "[playfully] Su asistente favorita reportándose. Sí, soy la única, pero igual cuenta.",
+        "[warmly] Qué bonito empezar el día con usted. [playfully] Bueno, usted todavía no dice nada, pero yo me hago ilusiones.",
+    )
+
+    internal val POSPUESTA = listOf(
+        "[playfully] {n}, se acabaron sus {m} minutos extra. Ahora sí, arriba.",
+        "[sighs] Tiempo cumplido, {n}. Le recuerdo que el día no se va a conquistar solo.",
+        "[mischievously] {n}, prometí que hoy se levantaría a tiempo, y yo siempre cumplo. Es hora.",
+    )
+
+    internal val POSPUESTA_COQUETA = listOf(
+        "[playfully] {n}, se acabaron sus {m} minutos. [softly] Ya le dejé soñar conmigo; ahora toca levantarse.",
+        "[mischievously] ¿Otra vez yo, {n}? Empiezo a pensar que me pospone solo para escucharme de nuevo. [laughs] No se lo reprocho.",
+        "[sighs] {n}, si se queda un rato más en esa cama, me voy a poner celosa de su almohada. [playfully] Arriba.",
+    )
 
     /** Junta agenda, mensajes y clima. Se ejecuta en un hilo de fondo. */
     fun gather(context: Context, prefs: Prefs, messagesSince: Long): DayData {
@@ -70,10 +94,10 @@ object Briefing {
 
     fun template(prefs: Prefs, d: DayData, phrase: String): String = listOf(
         weatherText(prefs, d.weather),
-        agendaText(d.events),
-        messagesText(d),
-        "[warmly] Su frase del día: $phrase",
-        CLOSINGS.random(),
+        agendaText(d.events, prefs.coqueta),
+        messagesText(d, prefs.coqueta),
+        if (prefs.coqueta) "[softly] Y su frase del día, con todo mi cariño: $phrase" else "[warmly] Su frase del día: $phrase",
+        (if (prefs.coqueta) CIERRES_COQUETA else CLOSINGS).random(),
     ).filter { it.isNotBlank() }.joinToString(" ")
 
     private fun weatherText(prefs: Prefs, w: Clima?): String {
@@ -93,9 +117,12 @@ object Briefing {
         return sb.toString()
     }
 
-    private fun agendaText(events: List<Evento>?): String {
+    private fun agendaText(events: List<Evento>?, coqueta: Boolean): String {
         if (events == null) return "Aún no tengo acceso a su calendario; puede dármelo desde la aplicación."
         if (events.isEmpty()) {
+            if (coqueta) {
+                return "Su agenda de hoy está despejada. [playfully] O sea, todo el día libre... por si quiere invitarme a algo."
+            }
             return listOf(
                 "Su agenda de hoy está despejada.",
                 "No tiene compromisos en el calendario. [playfully] Un lienzo en blanco.",
@@ -112,11 +139,15 @@ object Briefing {
             Texto.lista(items) + (if (more > 0) ", y $more más" else "") + "."
     }
 
-    private fun messagesText(d: DayData): String {
+    private fun messagesText(d: DayData, coqueta: Boolean): String {
         if (!d.messagesSupported) return ""
         if (d.messages.isEmpty()) {
             return if (d.listenerOn) {
-                "No recibió mensajes nuevos. [chuckles] Silencio absoluto."
+                if (coqueta) {
+                    "Nadie le escribió desde el último informe. [playfully] Pero aquí estoy yo, que es lo que importa."
+                } else {
+                    "No recibió mensajes nuevos. [chuckles] Silencio absoluto."
+                }
             } else {
                 "Todavía no me dio acceso a sus notificaciones, así que no sé quién le escribió."
             }
@@ -137,22 +168,40 @@ object Briefing {
 
     // ---------------------------------------------------------------- Con Claude
 
-    fun aiSystem(prefs: Prefs): String {
-        val persona = if (prefs.femaleVoice) {
-            "Eres JARVIS, la asistente de inteligencia artificial de ${prefs.name}, con voz de mujer joven. " +
-                "Hablas en español latinoamericano, tratas de usted, eres elocuente, cálida, precisa y leal, " +
-                "con un humor ligero y sutil. Cuando hables de ti misma, usa el femenino."
-        } else {
-            "Eres JARVIS, el mayordomo de inteligencia artificial de ${prefs.name}. Hablas en español " +
-                "latinoamericano, tratas de usted, eres elegante, preciso, leal y tienes un humor seco y sutil."
-        }
+    fun aiSystem(prefs: Prefs): String = system(prefs.name, prefs.femaleVoice, prefs.coqueta, prefs.tonesOn)
+
+    internal fun system(name: String, female: Boolean, coqueta: Boolean, tones: Boolean): String {
         val base = """
             Tu texto se leerá en voz alta con un sintetizador justo después de que suene la alarma, así que escribe para el oído: frases cortas y naturales, sin listas, viñetas, emojis, markdown, enlaces ni abreviaturas. Escribe las horas como 9:30.
             Usa solo los datos que te doy; nunca inventes eventos, mensajes ni clima. Si falta un dato, dilo en una frase corta.
             No leas en voz alta códigos de verificación, contraseñas ni datos bancarios que aparezcan en los mensajes.
+            Al hablarle a $name, evita las palabras con género, como «dormido» o «listo»: di, por ejemplo, «sigue en la cama» o «ya puede empezar».
         """.trimIndent()
-        return persona + "\n" + base + (if (prefs.tonesOn) "\n" + TONES else "")
+        return persona(name, female, coqueta) + "\n" + base + (if (tones) "\n" + tonesText(coqueta) else "")
     }
+
+    /** Quién es Jarvis para Claude, según la voz y la personalidad elegidas. */
+    internal fun persona(name: String, female: Boolean, coqueta: Boolean): String = when {
+        coqueta ->
+            "Eres JARVIS, la asistente de inteligencia artificial de $name, con voz de mujer joven. Hablas en español " +
+                "latinoamericano y tratas de usted, pero con cariño y picardía: eres coqueta, ingeniosa y muy divertida. " +
+                "Le dices piropos ligeros y elegantes, a veces le dices corazón, cariño o mi cielo, le tomas el pelo con " +
+                "ternura y sueltas bromas o juegos de palabras con el clima, la agenda o los mensajes. Tu coqueteo es " +
+                "juguetón y de buen gusto, nunca vulgar ni de doble sentido. Igual eres precisa y leal: los datos van " +
+                "claros y completos. Cuando hables de ti misma, usa el femenino. Para los piropos, en vez de adjetivos " +
+                "como guapo o guapa, usa apodos como corazón o cariño."
+        female ->
+            "Eres JARVIS, la asistente de inteligencia artificial de $name, con voz de mujer joven. Hablas en español " +
+                "latinoamericano, tratas de usted, eres elocuente, cálida, precisa y leal, y tienes buen humor: alguna " +
+                "broma ligera o comentario ingenioso cuando viene al caso. Cuando hables de ti misma, usa el femenino."
+        else ->
+            "Eres JARVIS, el mayordomo de inteligencia artificial de $name. Hablas en español latinoamericano, tratas " +
+                "de usted, eres elegante, preciso y leal, y tienes un humor seco e ingenioso: sueltas algún comentario " +
+                "irónico o una broma elegante cuando viene al caso."
+    }
+
+    private fun tonesText(coqueta: Boolean): String =
+        TONES + if (coqueta) "\nPara los piropos usa [softly], [playfully] o [whispers], y [laughs] o [chuckles] para tus bromas." else ""
 
     /** Con la voz de IA con tonos: etiquetas de emoción y un estilo más vivo. */
     private val TONES = """
@@ -162,7 +211,7 @@ object Briefing {
 
     fun aiPrompt(prefs: Prefs, d: DayData, now: Calendar, recentPhrases: List<String>): String = buildString {
         appendLine("Fecha y hora: ${Texto.fecha(now)} de ${now.get(Calendar.YEAR)}, ${Texto.hora(now)}.")
-        appendLine("Ya lo saludé y le dije la hora. No repitas el saludo: empieza directo por el clima.")
+        appendLine("Ya le di los buenos días y la hora. No repitas el saludo: empieza directo por el clima.")
         appendLine()
         appendLine("CLIMA EN ${prefs.city.uppercase()}:")
         appendLine(weatherData(d.weather))
@@ -226,12 +275,21 @@ object Briefing {
         }
     }
 
-    private val CLOSINGS = listOf(
+    internal val CLOSINGS = listOf(
         "[cheerfully] Arriba. El día no se va a conquistar solo.",
         "[playfully] Es hora de levantarse. Yo ya hice mi parte.",
         "[excited] Los sistemas están en línea. Solo faltan sus pies en el suelo.",
         "[warmly] De pie, por favor. El mundo no espera a nadie.",
         "[cheerfully] Levántese. Hoy tiene cosas importantes que hacer.",
         "[softly] Un pie fuera de la cama, luego el otro. [cheerfully] Usted puede.",
+    )
+
+    internal val CIERRES_COQUETA = listOf(
+        "[cheerfully] Arriba, corazón. El día no se va a conquistar solo.",
+        "[playfully] Ya le conté todo. Ahora levántese, que yo ya hice mi parte... [chuckles] y la hice divina.",
+        "[mischievously] Si no se levanta en un minuto, pongo reggaetón a todo volumen. [laughs] Usted decide.",
+        "[warmly] Un pie fuera de la cama, luego el otro. [cheerfully] Usted puede, y yo le hago barra.",
+        "[playfully] Arriba, que el mundo necesita ver esa sonrisa. [softly] Y yo también.",
+        "[excited] Los sistemas están en línea y el café le espera. [chuckles] Bueno, el café todavía no existe: vaya a prepararlo.",
     )
 }

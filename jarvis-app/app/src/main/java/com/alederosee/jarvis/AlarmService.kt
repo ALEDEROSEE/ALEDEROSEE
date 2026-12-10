@@ -57,25 +57,47 @@ class AlarmService : Service() {
         }
 
         // Las etiquetas entre corchetes son tonos para la voz de IA; las demás voces y la pantalla las quitan.
-        private val FILLERS = listOf(
+        // Cada frase tiene su versión coqueta, para cuando Jarvis habla con voz de mujer y esa opción está activada.
+        internal val FILLERS = listOf(
             "[thoughtful] Un momento, estoy revisando su día.",
             "[curious] Deme un segundo mientras reviso el clima y su agenda.",
             "[thoughtful] Consultando sus pendientes. Ya casi.",
         )
 
-        private val NAGS = listOf(
+        internal val FILLERS_COQUETA = listOf(
+            "[thoughtful] Un momento, estoy revisando su día. [playfully] No se me vuelva a dormir mientras tanto.",
+            "[curious] Deme un segundito, cariño, que estoy viendo el clima y su agenda.",
+            "[playfully] Consultando sus pendientes... [softly] Usted quédese ahí, pero con los ojitos abiertos.",
+        )
+
+        internal val NAGS = listOf(
             "[playfully] {n}, sigue en la cama. Le recuerdo que el día ya empezó.",
             "[sighs] {n}, con todo respeto: arriba. Ya.",
             "[mischievously] Esto es lo que yo llamaría una situación crítica, {n}. Levántese, por favor.",
-            "[curious] Mis sensores indican que sigue acostado, {n}. Es hora.",
+            "[curious] Mis sensores indican que sigue en la cama, {n}. Es hora.",
             "[playfully] {n}, si no se levanta tendré que subir el volumen. [laughs] Ah, ya está al máximo.",
             "[excited] Último aviso, {n}. El mundo no se va a salvar solo.",
         )
 
-        private val FAREWELLS = listOf(
+        internal val NAGS_COQUETA = listOf(
+            "[playfully] {n}, sigue en la cama. Entiendo que sea cómoda, pero yo soy más divertida.",
+            "[sighs] {n}, corazón, se lo digo con todo cariño: arriba. Ya.",
+            "[mischievously] {n}, si no se levanta voy a empezar a cantar. [laughs] Y créame, nadie quiere eso.",
+            "[curious] Mis sensores dicen que sigue en la cama, {n}. ¿Le cuento un chisme para que se despierte?",
+            "[playfully] {n}, ya subí el volumen al máximo. [whispers] Lo siguiente es contarle a todos que ronca.",
+            "[excited] Último aviso, {n}. Levántese y le prometo un gran día. [playfully] Yo le hago barra desde aquí.",
+        )
+
+        internal val FAREWELLS = listOf(
             "[cheerfully] Excelente. Que tenga un gran día, {n}.",
             "[warmly] Perfecto, {n}. Estaré aquí si me necesita.",
             "[excited] Muy bien. A conquistar el día, {n}.",
+        )
+
+        internal val FAREWELLS_COQUETA = listOf(
+            "[cheerfully] ¡Eso! Sabía que podía. Que tenga un día precioso, {n}.",
+            "[warmly] Perfecto, {n}. Mañana a la misma hora aquí me tiene. [playfully] No me extrañe mucho.",
+            "[excited] Muy bien, {n}. Salga a conquistar el mundo. [playfully] Y si conquista a alguien de paso, me cuenta.",
         )
     }
 
@@ -203,7 +225,7 @@ class AlarmService : Service() {
             AlarmState.update(phase = "Preparando su informe…")
             if (!fillerSaid) {
                 fillerSaid = true
-                say(FILLERS.random())
+                say((if (prefs.coqueta) FILLERS_COQUETA else FILLERS).random())
             }
             return
         }
@@ -243,7 +265,7 @@ class AlarmService : Service() {
         } catch (t: Throwable) {
             val cause = t.cause ?: t
             Log.w(TAG, "La IA no respondió; uso la plantilla", cause)
-            prefs.lastAiError = (cause.message ?: cause.javaClass.simpleName).take(200)
+            prefs.lastAiError = ClaudeWriter.errorText(cause)
             fallback
         } finally {
             ai.shutdownNow()
@@ -281,7 +303,8 @@ class AlarmService : Service() {
             if (ending) return@postDelayed
             r.stop()
             if (speakerReady == true) {
-                say(NAGS[(nags - 1) % NAGS.size].replace("{n}", prefs.name)) {
+                val list = if (prefs.coqueta) NAGS_COQUETA else NAGS
+                say(list[(nags - 1) % list.size].replace("{n}", prefs.name)) {
                     main.postDelayed(nagRunnable, 25_000L)
                 }
             } else {
@@ -302,7 +325,7 @@ class AlarmService : Service() {
             Thread { MessageStore.prune(ctx, from) }.start()
         }
         AlarmState.update(phase = "Que tenga un gran día", speaking = false)
-        farewell(FAREWELLS.random().replace("{n}", prefs.name))
+        farewell((if (prefs.coqueta) FAREWELLS_COQUETA else FAREWELLS).random().replace("{n}", prefs.name))
     }
 
     /** "Posponer". */
@@ -313,7 +336,13 @@ class AlarmService : Service() {
         val minutes = prefs.snoozeMinutes
         AlarmScheduler.snooze(this, minutes)
         AlarmState.update(phase = "Pospuesta $minutes minutos", speaking = false)
-        farewell("[sighs] Muy bien, ${prefs.name}. Le doy $minutes minutos más. [playfully] Ni uno más.")
+        farewell(
+            if (prefs.coqueta) {
+                "[sighs] Está bien, ${prefs.name}: $minutes minutos más. [playfully] Pero solo porque es usted, ¿eh?"
+            } else {
+                "[sighs] Muy bien, ${prefs.name}. Le doy $minutes minutos más. [playfully] Ni uno más."
+            },
+        )
     }
 
     private fun farewell(text: String) {
