@@ -48,6 +48,7 @@ class MainActivity : Activity() {
         const val REQ_CALENDAR = 2
         val DIAS = listOf("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")
         const val DOWNLOADS = "https://github.com/ALEDEROSEE/ALEDEROSEE/releases/tag/jarvis-latest"
+        const val GOOGLE_TTS = "com.google.android.tts"
     }
 
     private val main = Handler(Looper.getMainLooper())
@@ -73,6 +74,11 @@ class MainActivity : Activity() {
     private lateinit var lastText: TextView
     private var voiceNames: List<String?> = listOf(null)
     private var voicePos = 0
+
+    private var voicesShown = false
+
+    /** false si el teléfono no tiene ninguna voz masculina en español. */
+    private var maleVoice = true
 
     private val ticker = object : Runnable {
         override fun run() {
@@ -181,11 +187,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
         }
         row.addView(label("Alarma activada", 16f), lp(w = 0, weight = 1f))
-        enabledSwitch = Switch(this@MainActivity).apply {
-            val states = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
-            thumbTintList = ColorStateList(states, intArrayOf(Pal.CYAN, Pal.DIM))
-            trackTintList = ColorStateList(states, intArrayOf(0x8045E0FF.toInt(), Pal.LINE))
-            contentDescription = "Alarma activada"
+        enabledSwitch = themedSwitch("Alarma activada").apply {
             setOnCheckedChangeListener { _, on ->
                 if (!binding) {
                     prefs.enabled = on
@@ -271,6 +273,29 @@ class MainActivity : Activity() {
         voiceFix = pill("Instalar voces en español") { installVoices() }.apply { visibility = View.GONE }
         addView(voiceFix, lp(top = dp(8)))
 
+        val fxRow = LinearLayout(this@MainActivity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val fxText = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
+        fxText.addView(label("Efecto Jarvis", 16f), lp())
+        fxText.addView(
+            label("Le da cuerpo y nitidez a la voz, con un eco digital de asistente de IA.", 12f, Pal.DIM),
+            lp(top = dp(2)),
+        )
+        fxRow.addView(fxText, lp(w = 0, weight = 1f))
+        fxRow.addView(
+            themedSwitch("Efecto Jarvis").apply {
+                isChecked = prefs.jarvisEffect
+                setOnCheckedChangeListener { _, on ->
+                    prefs.jarvisEffect = on
+                    sample()
+                }
+            },
+            lp(w = WRAP, start = dp(8)),
+        )
+        addView(fxRow, lp(top = dp(16)))
+
         addView(
             slider("Velocidad", 50, 150, (prefs.speechRate * 100).roundToInt(), { "$it %" }, {
                 prefs.speechRate = it / 100f
@@ -280,6 +305,15 @@ class MainActivity : Activity() {
             slider("Tono (más bajo = más grave)", 50, 150, (prefs.pitch * 100).roundToInt(), { "$it %" }, {
                 prefs.pitch = it / 100f
             }) { applyAndSample() },
+        )
+        addView(
+            label(
+                "Para que suene más a Jarvis: elige una voz \"masculina\", deja el tono entre 80 y 90 % y " +
+                    "el efecto Jarvis activado.",
+                12f,
+                Pal.DIM,
+            ),
+            lp(top = dp(10)),
         )
         addView(
             slider("Posponer", 1, 30, prefs.snoozeMinutes, { "$it min" }, { prefs.snoozeMinutes = it }),
@@ -401,7 +435,7 @@ class MainActivity : Activity() {
         timeText.text = displayTime(prefs.hour, prefs.minute)
         updateNext()
         updateChips()
-        updateVoiceNote()
+        if (voiceReady == true) loadVoices() else updateVoiceNote()
         updateAiStatus()
         buildPerms()
         lastText.text = prefs.lastBriefing.ifBlank {
@@ -572,18 +606,25 @@ class MainActivity : Activity() {
     private fun onVoiceReady(ok: Boolean) {
         if (isDestroyed) return
         voiceReady = ok
-        val sp = speaker
-        if (ok && sp != null) {
-            val voices = sp.spanishVoices()
-            val labels = mutableListOf("Automática (recomendada)")
-            val names = mutableListOf<String?>(null)
-            voices.forEach { v ->
-                labels += voiceLabel(v)
-                names += v.name
-            }
-            setVoiceItems(labels, names)
+        if (ok) {
+            loadVoices()
         } else {
             setVoiceItems(listOf("Sin voz disponible"), listOf(null))
+            updateVoiceNote()
+        }
+    }
+
+    /** Llena la lista de voces. Se repite al volver a la app, por si instalaste voces nuevas. */
+    private fun loadVoices() {
+        val sp = speaker ?: return
+        val voices = sp.spanishVoices()
+        maleVoice = voices.any { Speaker.isMale(it.name) }
+        val names = listOf<String?>(null) + voices.map { it.name }
+        if (!voicesShown || names != voiceNames) {
+            voicesShown = true
+            setVoiceItems(listOf("Automática (recomendada)") + voices.map { voiceLabel(it) }, names)
+            // Si apareció una voz mejor, la automática la toma.
+            sp.applyPrefs()
         }
         updateVoiceNote()
     }
@@ -615,8 +656,9 @@ class MainActivity : Activity() {
     private fun voiceLabel(v: Voice): String {
         val country = v.locale.getDisplayCountry(Locale.forLanguageTag("es")).ifBlank { "general" }
         val id = v.name.substringAfter("-x-", "").substringBefore("-").ifBlank { v.name }
+        val male = if (Speaker.isMale(v.name)) " · masculina" else ""
         val net = if (v.isNetworkConnectionRequired) " · usa internet" else ""
-        return "Español ($country) · $id$net"
+        return "Español ($country) · $id$male$net"
     }
 
     private fun updateVoiceNote() {
@@ -625,6 +667,9 @@ class MainActivity : Activity() {
                 "No encontré un motor de texto a voz. Instala \"Speech Services by Google\" desde Play Store."
             voiceReady == true && speaker?.missingSpanish == true ->
                 "Tu motor de voz no tiene español instalado. Instálalo para que Jarvis te hable bien."
+            voiceReady == true && !maleVoice ->
+                "No encontré una voz masculina en español. En las voces de Google, descarga " +
+                    "\"Español (Estados Unidos)\" o \"Español (España)\" y luego elige aquí una \"masculina\"."
             else -> null
         }
         voiceNote.visibility = if (message != null) View.VISIBLE else View.GONE
@@ -633,10 +678,22 @@ class MainActivity : Activity() {
     }
 
     private fun installVoices() {
-        open(
-            Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA),
-            Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=com.google.android.tts")),
-        )
+        // El motor de Google es el que trae voces masculinas en español: su instalador de voces o,
+        // si no lo tienes, su página en Play Store.
+        val store = Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=$GOOGLE_TTS"))
+        val google = Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA).setPackage(GOOGLE_TTS)
+        if (google.resolveActivity(packageManager) != null) {
+            open(google, store)
+        } else {
+            open(store, Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA))
+        }
+    }
+
+    private fun themedSwitch(description: String): Switch = Switch(this).apply {
+        val states = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
+        thumbTintList = ColorStateList(states, intArrayOf(Pal.CYAN, Pal.DIM))
+        trackTintList = ColorStateList(states, intArrayOf(0x8045E0FF.toInt(), Pal.LINE))
+        contentDescription = description
     }
 
     // ---------------------------------------------------------------- Permisos

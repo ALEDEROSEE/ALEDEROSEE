@@ -2,28 +2,54 @@ package com.alederosee.jarvis
 
 import android.content.Context
 import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioTrack
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
+import android.util.Log
+import java.io.File
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * La voz de Jarvis: usa el motor de texto a voz del teléfono (por ejemplo, el de Google)
- * por el canal de ALARMA, para que se oiga aunque el volumen multimedia esté en cero.
+ * La voz de Jarvis: usa el motor de texto a voz del teléfono (de preferencia el de Google, que tiene
+ * voces masculinas en español) por el canal de ALARMA, para que se oiga aunque el volumen multimedia
+ * esté en cero. Con el efecto Jarvis activado, cada frase se sintetiza a un archivo, se procesa con
+ * [JarvisFx] y se reproduce con AudioTrack.
  */
 class Speaker(context: Context, private val onReady: (Boolean) -> Unit) {
     private val app = context.applicationContext
     private val prefs = Prefs(app)
     private val main = Handler(Looper.getMainLooper())
     private val callbacks = ConcurrentHashMap<String, () -> Unit>()
+    private val waits = ConcurrentHashMap<String, Wait>()
     private val ids = AtomicInteger()
+    private val pending = AtomicInteger()
+    private val worker: ExecutorService = Executors.newSingleThreadExecutor()
     private var tts: TextToSpeech? = null
     @Volatile private var lastId: String? = null
+    @Volatile private var generation = 0
+    @Volatile private var track: AudioTrack? = null
+
+    /** Si el motor no logra escribir el audio dos veces, el resto de la sesión habla sin efecto. */
+    @Volatile private var fxFailures = 0
+
+    /** Una frase cuyo final espera el hilo del efecto. */
+    private class Wait {
+        val latch = CountDownLatch(1)
+        @Volatile var ok = false
+    }
 
     var ready = false
         private set
@@ -39,7 +65,12 @@ class Speaker(context: Context, private val onReady: (Boolean) -> Unit) {
 
     init {
         // El callback puede llegar antes de que termine el constructor: lo pasamos al hilo principal.
-        tts = TextToSpeech(app) { status -> main.post { onInit(status) } }
+        // Si el motor de Google no está instalado, Android usa el motor predeterminado.
+        tts = TextToSpeech(app, TextToSpeech.OnInitListener { status -> main.post { onInit(status) } }, GOOGLE_TTS)
+        // Restos de una sesión que se cortó a la mitad.
+        worker.execute {
+            app.cacheDir.listFiles()?.forEach { if (it.name.startsWith(FX_PREFIX)) it.delete() }
+        }
     }
 
     private fun onInit(status: Int) {
@@ -48,19 +79,23 @@ class Speaker(context: Context, private val onReady: (Boolean) -> Unit) {
         if (ready && engine != null) {
             engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(utteranceId: String?) {
+                    if (utteranceId != null && waits.containsKey(utteranceId)) return
                     main.post { setSpeaking(true) }
                 }
 
-                override fun onDone(utteranceId: String?) = finished(utteranceId)
+                override fun onDone(utteranceId: String?) = finished(utteranceId, ok = true)
 
                 @Deprecated("Deprecated in Java")
-                override fun onError(utteranceId: String?) = finished(utteranceId)
+                override fun onError(utteranceId: String?) = finished(utteranceId, ok = false)
 
-                override fun onError(utteranceId: String?, errorCode: Int) = finished(utteranceId)
+                override fun onError(utteranceId: String?, errorCode: Int) = finished(utteranceId, ok = false)
 
                 override fun onStop(utteranceId: String?, interrupted: Boolean) {
-                    if (utteranceId != null) callbacks.remove(utteranceId)
-                    main.post { setSpeaking(false) }
+                    if (utteranceId != null) {
+                        waits.remove(utteranceId)?.latch?.countDown()
+                        callbacks.remove(utteranceId)
+                    }
+                    main.post { if (pending.get() == 0) setSpeaking(false) }
                 }
             })
             applyPrefs()
@@ -68,10 +103,18 @@ class Speaker(context: Context, private val onReady: (Boolean) -> Unit) {
         onReady(ready)
     }
 
-    private fun finished(id: String?) {
+    private fun finished(id: String?, ok: Boolean) {
+        if (id != null) {
+            val wait = waits.remove(id)
+            if (wait != null) {
+                wait.ok = ok
+                wait.latch.countDown()
+                return
+            }
+        }
         val callback = id?.let { callbacks.remove(it) }
         main.post {
-            if (id != null && id == lastId) setSpeaking(false)
+            if (id != null && id == lastId && pending.get() == 0) setSpeaking(false)
             callback?.invoke()
         }
     }
@@ -104,7 +147,7 @@ class Speaker(context: Context, private val onReady: (Boolean) -> Unit) {
         engine.setPitch(prefs.pitch)
     }
 
-    /** Voces en español instaladas, primero las que funcionan sin internet y con acento latino. */
+    /** Voces en español instaladas: primero las que funcionan sin internet, luego las masculinas y las de acento latino. */
     fun spanishVoices(): List<Voice> {
         val engine = tts ?: return emptyList()
         if (!ready) return emptyList()
@@ -121,8 +164,8 @@ class Speaker(context: Context, private val onReady: (Boolean) -> Unit) {
             .sortedWith(
                 compareBy<Voice>(
                     { it.isNetworkConnectionRequired },
+                    { if (isMale(it.name)) 0 else 1 },
                     { regionRank(it.locale) },
-                    { maleRank(it.name) },
                     { it.name },
                 ),
             )
@@ -142,10 +185,6 @@ class Speaker(context: Context, private val onReady: (Boolean) -> Unit) {
         else -> 1
     }
 
-    /** Preferimos voces graves al estilo mayordomo cuando el nombre lo deja adivinar. */
-    private fun maleRank(name: String): Int =
-        if (MALE_HINTS.any { name.contains(it, ignoreCase = true) }) 0 else 1
-
     /**
      * Dice [text] en voz alta. Si [flush] es true corta lo que estaba diciendo.
      * [onDone] se llama en el hilo principal al terminar (o de inmediato si no hay voz).
@@ -157,6 +196,19 @@ class Speaker(context: Context, private val onReady: (Boolean) -> Unit) {
             onDone?.let { main.post(it) }
             return
         }
+        if (prefs.jarvisEffect && fxFailures < 2) {
+            if (flush) cancel()
+            val gen = generation
+            pending.incrementAndGet()
+            try {
+                worker.execute { speakWithEffect(chunks, gen, onDone) }
+            } catch (e: RejectedExecutionException) {
+                pending.decrementAndGet()
+                onDone?.let { main.post(it) }
+            }
+            return
+        }
+        if (flush) cancelEffect()
         val params = Bundle().apply { putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1f) }
         chunks.forEachIndexed { i, chunk ->
             val id = "jarvis-" + ids.incrementAndGet()
@@ -174,17 +226,167 @@ class Speaker(context: Context, private val onReady: (Boolean) -> Unit) {
         }
     }
 
-    fun stop() {
-        callbacks.clear()
+    // ---------------------------------------------------------------- Efecto Jarvis (hilo de fondo)
+
+    /** Mientras suena una frase ya se prepara la siguiente, para que no haya silencios largos. */
+    private fun speakWithEffect(chunks: List<String>, gen: Int, onDone: (() -> Unit)?) {
+        try {
+            var next = render(chunks[0], gen)
+            for (i in chunks.indices) {
+                if (gen != generation) return
+                val current = next
+                val hasNext = i + 1 < chunks.size
+                val playing = current?.let { startTrack(it) }
+                if (current == null || playing == null) {
+                    // No salió el audio con efecto: esta frase va directo, sin efecto.
+                    if (gen == generation) fxFailures++
+                    speakDirect(chunks[i], gen)
+                    next = if (hasNext) render(chunks[i + 1], gen) else null
+                    continue
+                }
+                next = if (hasNext) render(chunks[i + 1], gen) else null
+                waitTrack(playing, current, gen)
+            }
+        } catch (e: InterruptedException) {
+            // Se cerró la app o la alarma.
+        } catch (e: Exception) {
+            Log.w(TAG, "Falló la voz con efecto", e)
+        } finally {
+            val left = pending.decrementAndGet()
+            main.post {
+                if (left == 0) setSpeaking(false)
+                if (gen == generation) onDone?.invoke()
+            }
+        }
+    }
+
+    /** Sintetiza [text] a un WAV temporal y le aplica el efecto. */
+    private fun render(text: String, gen: Int): JarvisFx.Pcm? {
+        val engine = tts ?: return null
+        if (gen != generation || fxFailures >= 2) return null
+        val id = FX_PREFIX + ids.incrementAndGet()
+        val file = File(app.cacheDir, "$id.wav")
+        val wait = Wait()
+        waits[id] = wait
+        try {
+            if (engine.synthesizeToFile(text, Bundle(), file, id) != TextToSpeech.SUCCESS) return null
+            if (!wait.latch.await(10L + text.length / 25, TimeUnit.SECONDS)) return null
+            if (!wait.ok || gen != generation) return null
+            val pcm = JarvisFx.readWav(file) ?: return null
+            if (pcm.samples.isEmpty()) return null
+            return JarvisFx.apply(pcm)
+        } catch (e: InterruptedException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "No pude preparar la voz con efecto", e)
+            return null
+        } finally {
+            waits.remove(id)
+            file.delete()
+        }
+    }
+
+    private fun startTrack(pcm: JarvisFx.Pcm): AudioTrack? {
+        var t: AudioTrack? = null
+        return try {
+            t = AudioTrack.Builder()
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_ALARM)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build(),
+                )
+                .setAudioFormat(
+                    AudioFormat.Builder()
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setSampleRate(pcm.rate)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                        .build(),
+                )
+                .setTransferMode(AudioTrack.MODE_STATIC)
+                .setBufferSizeInBytes(pcm.samples.size * 2)
+                .build()
+            check(t.write(pcm.samples, 0, pcm.samples.size) == pcm.samples.size) { "AudioTrack no aceptó el audio" }
+            t.play()
+            track = t
+            main.post { setSpeaking(true) }
+            t
+        } catch (e: Exception) {
+            Log.w(TAG, "No pude reproducir la voz con efecto", e)
+            t?.release()
+            null
+        }
+    }
+
+    private fun waitTrack(t: AudioTrack, pcm: JarvisFx.Pcm, gen: Int) {
+        // Los últimos 50 ms son la cola del eco, casi en silencio: algunos teléfonos no los reportan.
+        val end = pcm.samples.size - pcm.rate / 20
+        val deadline = SystemClock.uptimeMillis() + pcm.samples.size * 1000L / pcm.rate + 1_000L
+        try {
+            while (gen == generation && SystemClock.uptimeMillis() < deadline) {
+                if (t.playbackHeadPosition >= end) break
+                Thread.sleep(25)
+            }
+        } finally {
+            try {
+                t.stop()
+            } catch (_: Exception) {
+            }
+            t.release()
+            if (track === t) track = null
+        }
+    }
+
+    /** Plan B sin efecto: lo dice el motor directamente y espera a que termine. */
+    private fun speakDirect(text: String, gen: Int) {
+        val engine = tts ?: return
+        if (gen != generation) return
+        val id = "jarvis-" + ids.incrementAndGet()
+        val wait = Wait()
+        waits[id] = wait
+        main.post { setSpeaking(true) }
+        val params = Bundle().apply { putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1f) }
+        try {
+            if (engine.speak(text, TextToSpeech.QUEUE_ADD, params, id) == TextToSpeech.SUCCESS) {
+                wait.latch.await(5L + text.length / 8, TimeUnit.SECONDS)
+            }
+        } finally {
+            waits.remove(id)
+        }
+    }
+
+    // ---------------------------------------------------------------- Parar
+
+    /** Corta la voz con efecto que esté sonando y descarta la que estaba en cola. */
+    private fun cancelEffect() {
+        generation++
+        // Despierta al hilo del efecto si estaba esperando al motor.
+        waits.values.forEach { it.latch.countDown() }
+        track?.let { t ->
+            try {
+                t.pause()
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun cancel() {
+        cancelEffect()
         try {
             tts?.stop()
         } catch (_: Exception) {
         }
+    }
+
+    fun stop() {
+        callbacks.clear()
+        cancel()
         setSpeaking(false)
     }
 
     fun shutdown() {
         stop()
+        worker.shutdownNow()
         try {
             tts?.shutdown()
         } catch (_: Exception) {
@@ -224,8 +426,23 @@ class Speaker(context: Context, private val onReady: (Boolean) -> Unit) {
     }
 
     companion object {
+        private const val GOOGLE_TTS = "com.google.android.tts"
+        private const val FX_PREFIX = "jarvis-fx-"
+
+        /**
+         * Voces masculinas conocidas: Google (es-US "esd"; es-ES "eed" y "eef"), Samsung ("SMTm") y
+         * nombres propios que usan otros motores.
+         */
         private val MALE_HINTS = listOf(
-            "-esd-", "-eed-", "-eef-", "male", "jorge", "diego", "pablo", "enrique", "carlos", "juan", "andres",
+            "-esd-", "-eed-", "-eef-", "smtm", "jorge", "diego", "pablo", "enrique", "carlos", "juan", "andres",
+            "alvaro",
         )
+
+        /** Adivina por el nombre si la voz es masculina (los motores no lo informan). */
+        fun isMale(name: String): Boolean {
+            val n = name.lowercase(Locale.ROOT)
+            if ("female" in n) return false
+            return "male" in n || MALE_HINTS.any { it in n }
+        }
     }
 }

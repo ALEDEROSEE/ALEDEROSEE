@@ -54,6 +54,11 @@ class Prefs(context: Context) {
         get() = sp.getFloat("pitch", 0.85f)
         set(v) = sp.edit().putFloat("pitch", v).apply()
 
+    /** Voz procesada para sonar a asistente de IA (con más cuerpo, nítida y con eco digital). */
+    var jarvisEffect: Boolean
+        get() = sp.getBoolean("jarvisEffect", true)
+        set(v) = sp.edit().putBoolean("jarvisEffect", v).apply()
+
     var snoozeMinutes: Int
         get() = sp.getInt("snooze", 9)
         set(v) = sp.edit().putInt("snooze", v).apply()
