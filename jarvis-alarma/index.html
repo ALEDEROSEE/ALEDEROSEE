@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Alarma Jarvis</title>
+<meta name="claude:search" content="Despertador con asistente de voz estilo mayordomo de IA. Suena a la hora elegida y lee en voz alta la agenda del día, los correos nuevos, el clima y una frase motivacional distinta cada mañana. Se ve como un panel holográfico azul con un anillo luminoso que marca la hora.">
+<script type="application/json" id="claude-artifacts-manifest">{"desktop":["notifications"]}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: un mayordomo de IA, sereno, preciso, un poco teatral.
+   IDEA: el visor holográfico de un traje: un reactor que marca la hora.
+   PICTURE: anillo reactor grande con la hora y el arco que avanza hacia la alarma.
+   COLOUR and TYPE: azul noche profundo, cian luminoso, oro tenue para alertas; Rajdhani + Inter.
+   LAYOUT: anillo arriba, controles en una columna, informe del día debajo. */
+:root{color-scheme:dark;--bg:#050b16;--bg2:#0a1830;--ink:#dff6ff;--dim:#8fb3c7;--cy:#45e0ff;--gold:#ffc85a;--line:#18405a}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:radial-gradient(120% 80% at 50% 0%,#0d2a4a 0%,var(--bg) 60%);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip;min-height:100vh}
+.band{padding:clamp(24px,4vw,56px) max(5vw,16px);max-width:1000px;margin:0 auto}
+h1{font:700 clamp(32px,5vw,46px)/1.05 Rajdhani,sans-serif;margin:0 0 4px;letter-spacing:.02em;text-wrap:balance}
+.sub{color:var(--dim);margin:0 0 20px}
+.hud{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:28px;align-items:center}
+@media(max-width:700px){.hud{grid-template-columns:minmax(0,1fr)}}
+.ring{position:relative;aspect-ratio:1;max-width:420px;width:100%;margin:0 auto}
+.ring svg{position:absolute;inset:0;width:100%;height:100%}
+.ring .c{position:absolute;inset:0;display:grid;place-content:center;text-align:center}
+.now{font:700 clamp(54px,11vw,92px)/1 Rajdhani,sans-serif;color:var(--cy);text-shadow:0 0 24px #45e0ff88;white-space:nowrap}
+.next{color:var(--dim);font-size:15px;white-space:nowrap}
+.ring.ringing .now{color:var(--gold);text-shadow:0 0 30px #ffc85aaa}
+@media (prefers-reduced-motion:no-preference){.spin{transform-origin:50% 50%;animation:sp 40s linear infinite}@keyframes sp{to{transform:rotate(360deg)}}.ringing .spin{animation-duration:3s}}
+.panel{background:#0b1d33cc;border:1px solid var(--line);border-radius:16px;padding:20px}
+label{display:block;font-size:14px;color:var(--dim);margin:12px 0 4px}
+input{width:100%;font:16px Inter,sans-serif;padding:11px 12px;border-radius:10px;border:1px solid var(--line);background:#06111f;color:var(--ink)}
+input[type=time]{font:700 26px Rajdhani,sans-serif;color:var(--cy)}
+input:focus-visible,button:focus-visible{outline:2px solid var(--cy);outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}
+button{min-height:44px;padding:10px 18px;border-radius:999px;border:1px solid var(--cy);background:transparent;color:var(--cy);font:600 16px Inter,sans-serif;cursor:pointer}
+button.main{background:var(--cy);color:#04121f}
+button.warn{border-color:var(--gold);color:var(--gold)}
+button[hidden]{display:none}
+.status{margin-top:14px;font-size:14px;color:var(--dim)}
+.status b{color:var(--ink)}
+.brief{margin-top:28px}
+.brief h2{font:700 26px/1.1 Rajdhani,sans-serif;margin:0 0 12px;color:var(--cy)}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:14px}
+.card{border-top:1px solid var(--line);padding-top:10px}
+.card h3{font:700 18px Rajdhani,sans-serif;margin:0 0 6px;color:var(--gold)}
+.card p{margin:0;white-space:pre-wrap;font-size:15px}
+.speech{font-size:17px;white-space:pre-wrap;border-left:2px solid var(--cy);padding-left:14px;margin:18px 0 0}
+.note{font-size:13px;color:var(--dim);margin-top:22px}
+</style>
+</head>
+<body>
+<main class="band">
+  <h1>Alarma Jarvis</h1>
+  <p class="sub">Te despierta, te cuenta el día y te tira una frase nueva cada mañana.</p>
+
+  <section class="hud">
+    <div class="ring" id="ring">
+      <svg viewBox="0 0 200 200" aria-hidden="true">
+        <defs><filter id="gl"><feGaussianBlur stdDeviation="2.2" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>
+        <circle cx="100" cy="100" r="92" fill="none" stroke="#0f2c44" stroke-width="10"/>
+        <circle id="arc" cx="100" cy="100" r="92" fill="none" stroke="#45e0ff" stroke-width="6" stroke-linecap="round" filter="url(#gl)" transform="rotate(-90 100 100)" stroke-dasharray="578" stroke-dashoffset="578"/>
+        <g class="spin" stroke="#45e0ff" stroke-opacity=".5" fill="none">
+          <circle cx="100" cy="100" r="78" stroke-dasharray="2 6"/>
+          <circle cx="100" cy="100" r="70" stroke-dasharray="40 14" stroke-width="2"/>
+        </g>
+        <circle cx="100" cy="100" r="60" fill="#071627" stroke="#1d4a6a"/>
+      </svg>
+      <div class="c"><div class="now" id="now">--:--</div><div class="next" id="next">Alarma apagada</div></div>
+    </div>
+
+    <form class="panel" id="f">
+      <label for="hora">Hora de la alarma</label>
+      <input type="time" id="hora" value="07:00" required>
+      <label for="nombre">Cómo te llamo</label>
+      <input id="nombre" placeholder="señor" maxlength="30">
+      <label for="ciudad">Tu ciudad (para el clima)</label>
+      <input id="ciudad" placeholder="Ej: Buenos Aires" maxlength="60">
+      <div class="row">
+        <button class="main" id="armar" type="submit">Activar alarma</button>
+        <button type="button" id="probar">Probar ahora</button>
+      </div>
+      <div class="row">
+        <button type="button" class="warn" id="posponer" hidden>Posponer 5 min</button>
+        <button type="button" class="warn" id="parar" hidden>Ya estoy despierto</button>
+      </div>
+      <div class="status" id="st">Elegí la hora y tocá <b>Activar alarma</b>. Dejá esta página abierta y el volumen arriba.</div>
+    </form>
+  </section>
+
+  <section class="brief" id="brief" hidden>
+    <h2 id="bt">Informe del día</h2>
+    <div class="cards">
+      <div class="card"><h3>Agenda</h3><p id="cAg">—</p></div>
+      <div class="card"><h3>Mensajes</h3><p id="cMs">—</p></div>
+      <div class="card"><h3>Clima</h3><p id="cCl">—</p></div>
+      <div class="card"><h3>Frase del día</h3><p id="cFr">—</p></div>
+    </div>
+    <p class="speech" id="speech"></p>
+  </section>
+
+  <p class="note">Funciona mientras esta página esté abierta (en la compu, o en el celu con la pantalla encendida y cargando). La voz es una voz de Claude con personalidad de mayordomo de IA.</p>
+</main>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const CU=n=>{try{return window.claude?.use?Promise.resolve(window.claude.use(n)).catch(()=>null):Promise.resolve(null)}catch(e){return Promise.resolve(null)}};
+const LS={get(k,d){try{const v=localStorage.getItem('jv_'+k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem('jv_'+k,JSON.stringify(v))}catch(e){}}};
+const pad=n=>String(n).padStart(2,'0');
+const todayKey=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+const DIAS=['domingo','lunes','martes','miércoles','jueves','viernes','sábado'];
+const MESES=['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
+
+let cfg=LS.get('cfg',{hora:'07:00',nombre:'',ciudad:'',armada:false});
+$('hora').value=cfg.hora;$('nombre').value=cfg.nombre;$('ciudad').value=cfg.ciudad;
+let snoozeUntil=null,ringing=false,lastFired=LS.get('lastFired',''),audioCtx=null,beepTimer=null,wake=null;
+
+// ---------- capacidades ----------
+let tts=null,sample=null,mcp=null,db=null;
+CU('tts').then(t=>tts=t).catch(()=>{});
+CU('sample').then(s=>sample=s).catch(()=>{});
+CU('mcp').then(m=>mcp=m).catch(()=>{});
+CU('db').then(d=>{db=d;if(d&&cfg.ciudad)saveCfgDb()}).catch(()=>{});
+function saveCfgDb(){if(!db)return;try{db.doc('config/main').set({ciudad:cfg.ciudad,hora:cfg.hora,tz:Intl.DateTimeFormat().resolvedOptions().timeZone,actualizado:new Date().toString()}).catch(()=>{})}catch(e){}}
+
+// ---------- reloj ----------
+function nextAlarm(){
+  const n=new Date();if(snoozeUntil)return snoozeUntil;
+  const [h,m]=cfg.hora.split(':').map(Number);const a=new Date(n);a.setHours(h,m,0,0);
+  if(a<=n||lastFired===todayKey(n))a.setDate(a.getDate()+1);
+  return a;
+}
+function tick(){
+  const n=new Date();$('now').textContent=`${pad(n.getHours())}:${pad(n.getMinutes())}`;
+  if(!cfg.armada){$('next').textContent='Alarma apagada';$('arc').setAttribute('stroke-dashoffset',578);return}
+  const a=nextAlarm(),ms=a-n,h=Math.floor(ms/3.6e6),m=Math.floor(ms%3.6e6/6e4);
+  $('next').textContent=ringing?'Despertando…':`Suena ${pad(a.getHours())}:${pad(a.getMinutes())} · en ${h} h ${m} min`;
+  $('arc').setAttribute('stroke-dashoffset',(578*Math.min(1,ms/864e5)).toFixed(1));
+  if(!ringing&&ms<=0){fire()}
+  else if(!ringing&&!snoozeUntil&&lastFired!==todayKey(n)){const [hh,mm]=cfg.hora.split(':').map(Number);if(n.getHours()===hh&&n.getMinutes()===mm)fire()}
+}
+setInterval(tick,1000);tick();
+
+// ---------- sonido ----------
+function unlockAudio(){try{audioCtx=audioCtx||new (window.AudioContext||window.webkitAudioContext)();audioCtx.resume()}catch(e){}}
+function chime(){
+  if(!audioCtx)return;const t=audioCtx.currentTime;
+  [523.25,659.25,783.99,1046.5].forEach((f,i)=>{const o=audioCtx.createOscillator(),g=audioCtx.createGain();o.type='sine';o.frequency.value=f;g.gain.setValueAtTime(0,t+i*.18);g.gain.linearRampToValueAtTime(.25,t+i*.18+.03);g.gain.exponentialRampToValueAtTime(.001,t+i*.18+.9);o.connect(g).connect(audioCtx.destination);o.start(t+i*.18);o.stop(t+i*.18+1)});
+}
+async function keepAwake(){try{wake=await navigator.wakeLock?.request('screen')}catch(e){}}
+document.addEventListener('visibilitychange',()=>{if(cfg.armada&&document.visibilityState==='visible')keepAwake()});
+
+// ---------- voz ----------
+async function say(text){
+  if(tts){try{await tts.speak(text,{voice:'glassy',rate:.95,language:'es'});return}catch(e){if(e&&e.code==='not_granted')tts=null}}
+  if('speechSynthesis' in window){await new Promise(res=>{const u=new SpeechSynthesisUtterance(text);u.lang='es-ES';const v=speechSynthesis.getVoices().filter(v=>v.lang.startsWith('es'));u.voice=v.find(v=>/male|jorge|diego|pablo|enrique/i.test(v.name))||v[0]||null;u.pitch=.8;u.rate=.95;u.onend=u.onerror=res;speechSynthesis.speak(u)})}
+}
+
+// ---------- datos ----------
+const clip=(o,n)=>{const s=typeof o==='string'?o:JSON.stringify(o);return s.length>n?s.slice(0,n)+'…':s};
+async function agenda(){
+  if(!mcp)return 'Sin acceso al calendario.';
+  const n=new Date(),d=todayKey(n),m=new Date(n);m.setDate(m.getDate()+1);
+  try{const r=await mcp.callTool('Google Calendar','list_events',{startTime:d+'T00:00:00',endTime:todayKey(m)+'T00:00:00',orderBy:'startTime',pageSize:20});return clip(r.payload,5000)}catch(e){return 'No pude leer el calendario.'}
+}
+async function mensajes(){
+  if(!mcp)return 'Sin acceso al correo.';
+  try{const r=await mcp.callTool('Gmail','search_threads',{query:'in:inbox is:unread newer_than:2d',pageSize:12,view:'THREAD_VIEW_SUMMARY'});return clip(r.payload,5000)}catch(e){return 'No pude leer el correo.'}
+}
+async function clima(){
+  if(!db)return null;
+  try{const s=await db.doc('clima/hoy').get();if(!s.exists)return null;const c=s.data();return c.fecha===todayKey(new Date())?c:null}catch(e){return null}
+}
+function hechas(){return LS.get('frases',[]).slice(-60)}
+
+async function briefing(){
+  const n=new Date(),nombre=cfg.nombre||'señor';
+  $('brief').hidden=false;$('bt').textContent=`Informe del ${DIAS[n.getDay()]} ${n.getDate()} de ${MESES[n.getMonth()]}`;
+  ['cAg','cMs','cCl','cFr'].forEach(i=>$(i).textContent='Cargando…');$('speech').textContent='';
+  const [ag,ms,cl]=await Promise.all([agenda(),mensajes(),clima()]);
+  const climaTxt=cl?`${cl.resumen||''}`:'Sin datos de clima de hoy.';
+  $('cCl').textContent=climaTxt;
+  if(!sample){
+    const t=`Buenos días, ${nombre}. Son las ${pad(n.getHours())}:${pad(n.getMinutes())}. ${climaTxt} Hoy es un buen día para ganar. Arriba.`;
+    $('cAg').textContent='Abrí la página en Claude para leer tu agenda.';$('cMs').textContent='—';$('cFr').textContent='—';$('speech').textContent=t;await say(t);return;
+  }
+  const prompt=`Sos JARVIS, un mayordomo de IA británico, elegante, con humor seco y muy leal, hablando en español latino neutro, con calidez. Despertás a tu usuario, al que llamás "${nombre}".
+Fecha y hora local: ${DIAS[n.getDay()]} ${n.getDate()} de ${MESES[n.getMonth()]} de ${n.getFullYear()}, ${pad(n.getHours())}:${pad(n.getMinutes())}. Ciudad: ${cfg.ciudad||'desconocida'}.
+EVENTOS DE HOY (JSON de Google Calendar, puede estar vacío): ${ag}
+CORREOS NO LEÍDOS (JSON de Gmail, puede estar vacío): ${ms}
+CLIMA: ${climaTxt}
+FRASES MOTIVACIONALES YA USADAS (no repitas ninguna ni su idea): ${JSON.stringify(hechas())}
+Devolvé SOLO un JSON con: "agenda" (lista breve de eventos con hora, o "Agenda libre"), "mensajes" (hasta 5 remitentes con su asunto resumido, o "Bandeja tranquila"), "frase" (una frase motivacional ORIGINAL y nueva, corta y potente), "guion" (lo que JARVIS dice en voz alta, máximo 900 caracteres: saludo con la hora, clima, agenda, mensajes importantes, la frase y un cierre para levantarse; texto plano sin emojis ni markdown). No inventes eventos, correos ni clima.`;
+  let r;
+  try{r=await sample.json(prompt,{modelTier:'default'})}catch(e){r=null}
+  if(!r||!r.guion){const t=`Buenos días, ${nombre}. Tuve un problema armando el informe, pero el día no espera. Arriba.`;$('speech').textContent=t;['cAg','cMs','cFr'].forEach(i=>$(i).textContent='—');await say(t);return}
+  const txt=v=>Array.isArray(v)?v.join('\n'):String(v??'');
+  $('cAg').textContent=txt(r.agenda);$('cMs').textContent=txt(r.mensajes);$('cFr').textContent=txt(r.frase);$('speech').textContent=txt(r.guion);
+  const fr=LS.get('frases',[]);fr.push(txt(r.frase));LS.set('frases',fr.slice(-120));
+  await say(txt(r.guion).slice(0,1900));
+}
+
+// ---------- alarma ----------
+async function fire(){
+  ringing=true;snoozeUntil=null;lastFired=todayKey(new Date());LS.set('lastFired',lastFired);
+  $('ring').classList.add('ringing');$('posponer').hidden=false;$('parar').hidden=false;
+  try{const d=await CU('desktop');d?.notifications?.show?.({title:'Alarma Jarvis',body:'Buenos días. Hora de levantarse.'})}catch(e){}
+  unlockAudio();let k=0;chime();beepTimer=setInterval(()=>{chime();if(++k>=4)clearInterval(beepTimer)},1500);
+  await new Promise(r=>setTimeout(r,6500));
+  if(!ringing)return;
+  await briefing();
+}
+function stopRing(){ringing=false;clearInterval(beepTimer);$('ring').classList.remove('ringing');$('posponer').hidden=true;$('parar').hidden=true;try{tts?.stop()}catch(e){}try{speechSynthesis.cancel()}catch(e){}}
+$('parar').onclick=()=>{stopRing();$('st').innerHTML='Listo. Mañana te despierto de nuevo a las <b></b>.';$('st').querySelector('b').textContent=cfg.hora};
+$('posponer').onclick=()=>{stopRing();snoozeUntil=new Date(Date.now()+5*6e4);$('st').textContent='Pospuesta 5 minutos.'};
+
+$('f').addEventListener('submit',e=>{
+  e.preventDefault();unlockAudio();keepAwake();
+  cfg={hora:$('hora').value||'07:00',nombre:$('nombre').value.trim(),ciudad:$('ciudad').value.trim(),armada:true};LS.set('cfg',cfg);saveCfgDb();
+  const n=new Date(),[h,m]=cfg.hora.split(':').map(Number);if(n.getHours()*60+n.getMinutes()>=h*60+m){lastFired=todayKey(n);LS.set('lastFired',lastFired)}else{lastFired='';LS.set('lastFired','')}
+  $('st').innerHTML='Alarma activada para las <b></b>, todos los días. Dejá esta pestaña abierta.';$('st').querySelector('b').textContent=cfg.hora;
+  $('armar').textContent='Guardar cambios';tick();
+});
+$('probar').onclick=()=>{unlockAudio();chime();cfg.nombre=$('nombre').value.trim();cfg.ciudad=$('ciudad').value.trim();ringing=true;$('parar').hidden=false;briefing().finally(()=>{})};
+if(cfg.armada){$('armar').textContent='Guardar cambios';$('st').innerHTML='Alarma activada para las <b></b>. Tocá la página una vez para habilitar el sonido.';$('st').querySelector('b').textContent=cfg.hora;document.addEventListener('pointerdown',()=>{unlockAudio();keepAwake()},{once:true})}
+}
+</script>
+</body>
+</html>
