@@ -1,0 +1,144 @@
+package com.alederosee.jarvis
+
+import android.content.Context
+import android.content.SharedPreferences
+import org.json.JSONArray
+
+/** Ubicación ya resuelta de la ciudad del clima. */
+data class Geo(val label: String, val lat: Double, val lon: Double)
+
+/** Ajustes de Jarvis, guardados solo en el teléfono. */
+class Prefs(context: Context) {
+    private val sp: SharedPreferences =
+        context.applicationContext.getSharedPreferences("jarvis", Context.MODE_PRIVATE)
+
+    var enabled: Boolean
+        get() = sp.getBoolean("enabled", false)
+        set(v) = sp.edit().putBoolean("enabled", v).apply()
+
+    var hour: Int
+        get() = sp.getInt("hour", 6)
+        set(v) = sp.edit().putInt("hour", v).apply()
+
+    var minute: Int
+        get() = sp.getInt("minute", 30)
+        set(v) = sp.edit().putInt("minute", v).apply()
+
+    /** Días activos: bit 0 = lunes … bit 6 = domingo. */
+    var days: Int
+        get() = sp.getInt("days", ALL_DAYS)
+        set(v) = sp.edit().putInt("days", v).apply()
+
+    /** Lo que escribió el usuario (puede estar vacío). */
+    var nameRaw: String
+        get() = sp.getString("name", "").orEmpty()
+        set(v) = sp.edit().putString("name", v.trim()).apply()
+
+    /** Cómo lo llama Jarvis. */
+    val name: String
+        get() = nameRaw.ifBlank { "señor" }
+
+    var city: String
+        get() = sp.getString("city", "Arequipa").orEmpty()
+        set(v) = sp.edit().putString("city", v.trim()).apply()
+
+    var voiceName: String?
+        get() = sp.getString("voice", null)
+        set(v) = sp.edit().putString("voice", v).apply()
+
+    var speechRate: Float
+        get() = sp.getFloat("rate", 0.95f)
+        set(v) = sp.edit().putFloat("rate", v).apply()
+
+    var pitch: Float
+        get() = sp.getFloat("pitch", 0.85f)
+        set(v) = sp.edit().putFloat("pitch", v).apply()
+
+    var snoozeMinutes: Int
+        get() = sp.getInt("snooze", 9)
+        set(v) = sp.edit().putInt("snooze", v).apply()
+
+    var apiKey: String
+        get() = sp.getString("apiKey", "").orEmpty()
+        set(v) = sp.edit().putString("apiKey", v.trim()).apply()
+
+    var lastAiError: String
+        get() = sp.getString("aiError", "").orEmpty()
+        set(v) = sp.edit().putString("aiError", v).apply()
+
+    var lastBriefing: String
+        get() = sp.getString("lastBriefing", "").orEmpty()
+        set(v) = sp.edit().putString("lastBriefing", v).apply()
+
+    /** Inicio del último informe real (las pruebas no cuentan). */
+    var lastBriefingAt: Long
+        get() = sp.getLong("lastBriefingAt", 0L)
+        set(v) = sp.edit().putLong("lastBriefingAt", v).apply()
+
+    // --- Frases del repertorio propio: una nueva por día, sin repetir hasta agotar la lista ---
+
+    var phraseDay: Int
+        get() = sp.getInt("phraseDay", 0)
+        set(v) = sp.edit().putInt("phraseDay", v).apply()
+
+    var phraseIndex: Int
+        get() = sp.getInt("phraseIndex", -1)
+        set(v) = sp.edit().putInt("phraseIndex", v).apply()
+
+    val phraseSeed: Long
+        get() {
+            var seed = sp.getLong("phraseSeed", 0L)
+            if (seed == 0L) {
+                seed = System.nanoTime() or 1L
+                sp.edit().putLong("phraseSeed", seed).apply()
+            }
+            return seed
+        }
+
+    /** Frases que ya escribió la IA, para no repetirlas. */
+    var usedPhrases: List<String>
+        get() = try {
+            val arr = JSONArray(sp.getString("usedPhrases", "[]"))
+            List(arr.length()) { arr.getString(it) }
+        } catch (e: Exception) {
+            emptyList()
+        }
+        set(v) {
+            val arr = JSONArray()
+            v.takeLast(MAX_USED_PHRASES).forEach { arr.put(it) }
+            sp.edit().putString("usedPhrases", arr.toString()).apply()
+        }
+
+    fun addUsedPhrase(phrase: String) {
+        usedPhrases = usedPhrases + phrase
+    }
+
+    // --- Ciudad del clima ya geolocalizada ---
+
+    fun geo(): Geo? {
+        val forCity = sp.getString("geoCity", null) ?: return null
+        if (!forCity.equals(city, ignoreCase = true)) return null
+        val lat = sp.getString("geoLat", null)?.toDoubleOrNull() ?: return null
+        val lon = sp.getString("geoLon", null)?.toDoubleOrNull() ?: return null
+        return Geo(sp.getString("geoLabel", forCity).orEmpty(), lat, lon)
+    }
+
+    fun saveGeo(forCity: String, geo: Geo) {
+        sp.edit()
+            .putString("geoCity", forCity)
+            .putString("geoLabel", geo.label)
+            .putString("geoLat", geo.lat.toString())
+            .putString("geoLon", geo.lon.toString())
+            .apply()
+    }
+
+    fun isDayOn(calendarDay: Int): Boolean = (days and (1 shl dayBit(calendarDay))) != 0
+
+    companion object {
+        const val ALL_DAYS = 0b1111111
+        private const val MAX_USED_PHRASES = 60
+
+        /** Convierte Calendar.SUNDAY..SATURDAY (1..7) a índice con lunes = 0. */
+        fun dayBit(calendarDay: Int): Int = (calendarDay + 5) % 7
+    }
+}

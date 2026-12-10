@@ -1,0 +1,92 @@
+package com.alederosee.jarvis
+
+import java.util.Calendar
+import java.util.Locale
+import kotlin.math.roundToInt
+
+const val TAG = "Jarvis"
+
+/** Ayudas para armar frases en español que suenen naturales en voz alta. */
+object Texto {
+    private val DIAS = arrayOf("domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado")
+    private val MESES = arrayOf(
+        "enero", "febrero", "marzo", "abril", "mayo", "junio",
+        "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre",
+    )
+
+    /** Iniciales de lunes a domingo. */
+    val INICIALES = arrayOf("L", "M", "M", "J", "V", "S", "D")
+
+    fun dia(c: Calendar): String = DIAS[c.get(Calendar.DAY_OF_WEEK) - 1]
+
+    fun fecha(c: Calendar): String =
+        "${dia(c)} ${c.get(Calendar.DAY_OF_MONTH)} de ${MESES[c.get(Calendar.MONTH)]}"
+
+    fun hora(h: Int, m: Int): String = String.format(Locale.US, "%d:%02d", h, m)
+
+    fun hora(c: Calendar): String = hora(c.get(Calendar.HOUR_OF_DAY), c.get(Calendar.MINUTE))
+
+    fun hora(millis: Long): String = hora(calendar(millis))
+
+    /** "las 6:30" o "la 1:15". */
+    fun lasHora(h: Int, m: Int): String = (if (h == 1) "la " else "las ") + hora(h, m)
+
+    /** "Son las 6:30" o "Es la 1:15". */
+    fun sonLas(h: Int, m: Int): String = (if (h == 1) "Es " else "Son ") + lasHora(h, m)
+
+    fun saludo(h: Int): String = when {
+        h < 12 -> "Buenos días"
+        h < 19 -> "Buenas tardes"
+        else -> "Buenas noches"
+    }
+
+    /** cuenta(1, "un mensaje", "mensajes") = "un mensaje"; cuenta(3, …) = "3 mensajes". */
+    fun cuenta(n: Int, singular: String, plural: String): String = if (n == 1) singular else "$n $plural"
+
+    fun lista(items: List<String>): String = when (items.size) {
+        0 -> ""
+        1 -> items[0]
+        else -> items.dropLast(1).joinToString(", ") + " y " + items.last()
+    }
+
+    fun grados(v: Double): String {
+        val n = v.roundToInt()
+        return if (n == 1 || n == -1) "$n grado" else "$n grados"
+    }
+
+    /** "en 8 h 12 min". */
+    fun falta(ms: Long): String {
+        val totalMin = (ms / 60_000L).coerceAtLeast(0L)
+        val h = totalMin / 60
+        val m = totalMin % 60
+        return if (h > 0) "en $h h $m min" else "en $m min"
+    }
+
+    /** "hoy", "mañana" o "el lunes". */
+    fun cuandoDia(millis: Long): String {
+        val target = calendar(millis)
+        val diff = ((startOfDay(target) - startOfDay(Calendar.getInstance()) + HALF_DAY) / DAY).toInt()
+        return when (diff) {
+            0 -> "hoy"
+            1 -> "mañana"
+            else -> "el ${dia(target)}"
+        }
+    }
+
+    fun calendar(millis: Long): Calendar = Calendar.getInstance().apply { timeInMillis = millis }
+
+    /** Medianoche local del día de [c], en milisegundos. */
+    fun startOfDay(c: Calendar): Long = (c.clone() as Calendar).apply {
+        set(Calendar.HOUR_OF_DAY, 0)
+        set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 0)
+        set(Calendar.MILLISECOND, 0)
+    }.timeInMillis
+
+    private const val DAY = 86_400_000L
+    private const val HALF_DAY = 43_200_000L
+
+    /** Fecha local como entero aaaammdd. */
+    fun ymd(c: Calendar): Int =
+        c.get(Calendar.YEAR) * 10000 + (c.get(Calendar.MONTH) + 1) * 100 + c.get(Calendar.DAY_OF_MONTH)
+}
