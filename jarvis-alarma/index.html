@@ -77,7 +77,7 @@ button[hidden]{display:none}
       <label for="nombre">Cómo te llamo</label>
       <input id="nombre" placeholder="señor" maxlength="30">
       <label for="ciudad">Tu ciudad (para el clima)</label>
-      <input id="ciudad" placeholder="Ej: Buenos Aires" maxlength="60">
+      <input id="ciudad" placeholder="Ej: Arequipa" maxlength="60">
       <div class="row">
         <button class="main" id="armar" type="submit">Activar alarma</button>
         <button type="button" id="probar">Probar ahora</button>
@@ -86,7 +86,7 @@ button[hidden]{display:none}
         <button type="button" class="warn" id="posponer" hidden>Posponer 5 min</button>
         <button type="button" class="warn" id="parar" hidden>Ya estoy despierto</button>
       </div>
-      <div class="status" id="st">Elegí la hora y tocá <b>Activar alarma</b>. Dejá esta página abierta y el volumen arriba.</div>
+      <div class="status" id="st">Elige la hora y toca <b>Activar alarma</b>. Deja esta página abierta y el volumen arriba.</div>
     </form>
   </section>
 
@@ -99,6 +99,7 @@ button[hidden]{display:none}
       <div class="card"><h3>Frase del día</h3><p id="cFr">—</p></div>
     </div>
     <p class="speech" id="speech"></p>
+    <p class="status" id="voz" aria-live="polite"></p>
   </section>
 
   <p class="note">Funciona mientras esta página esté abierta (en la compu, o en el celu con la pantalla encendida y cargando). La voz es una voz de Claude con personalidad de mayordomo de IA.</p>
@@ -154,9 +155,18 @@ async function keepAwake(){try{wake=await navigator.wakeLock?.request('screen')}
 document.addEventListener('visibilitychange',()=>{if(cfg.armada&&document.visibilityState==='visible')keepAwake()});
 
 // ---------- voz ----------
+const vozInfo=t=>{$('voz').textContent=t};
+const saludo=(n,nombre)=>{const h=n.getHours();return `${h<12?'Buenos días':h<19?'Buenas tardes':'Buenas noches'}, ${nombre}. ${h===1?'Es la':'Son las'} ${h}:${pad(n.getMinutes())} del ${DIAS[n.getDay()]} ${n.getDate()} de ${MESES[n.getMonth()]}.`};
+function partes(t){const out=[];let cur='';for(const f of t.split(/(?<=[.!?…])\s+/)){if(cur&&(cur+' '+f).length>220){out.push(cur);cur=f}else cur=cur?cur+' '+f:f}if(cur)out.push(cur);return out}
 async function say(text){
-  if(tts){try{await tts.speak(text,{voice:'glassy',rate:.95,language:'es'});return}catch(e){if(e&&e.code==='not_granted')tts=null}}
-  if('speechSynthesis' in window){await new Promise(res=>{const u=new SpeechSynthesisUtterance(text);u.lang='es-ES';const v=speechSynthesis.getVoices().filter(v=>v.lang.startsWith('es'));u.voice=v.find(v=>/male|jorge|diego|pablo|enrique/i.test(v.name))||v[0]||null;u.pitch=.8;u.rate=.95;u.onend=u.onerror=res;speechSynthesis.speak(u)})}
+  if(!ringing||!text)return;
+  if(tts){try{vozInfo('Hablando con la voz de Claude…');await tts.speak(text,{voice:'glassy',rate:.95,language:'es'});return}catch(e){if(!ringing)return;if(e&&e.code==='not_granted')tts=null;vozInfo('La voz de Claude no respondió; uso la voz del navegador.')}}
+  if(!('speechSynthesis' in window)){vozInfo('Este navegador no puede hablar. Prueba en Chrome o usa la app de Android.');return}
+  if(!tts)vozInfo('Hablando con la voz del navegador…');
+  for(const f of partes(text)){
+    if(!ringing)return;
+    await new Promise(res=>{const u=new SpeechSynthesisUtterance(f);u.lang='es-ES';const v=speechSynthesis.getVoices().filter(v=>v.lang.startsWith('es'));u.voice=v.find(v=>/male|jorge|diego|pablo|enrique/i.test(v.name))||v[0]||null;u.pitch=.8;u.rate=.95;const to=setTimeout(res,2500+f.length*90);u.onend=u.onerror=()=>{clearTimeout(to);res()};speechSynthesis.speak(u)});
+  }
 }
 
 // ---------- datos ----------
@@ -179,26 +189,31 @@ function hechas(){return LS.get('frases',[]).slice(-60)}
 async function briefing(){
   const n=new Date(),nombre=cfg.nombre||'señor';
   $('brief').hidden=false;$('bt').textContent=`Informe del ${DIAS[n.getDay()]} ${n.getDate()} de ${MESES[n.getMonth()]}`;
-  ['cAg','cMs','cCl','cFr'].forEach(i=>$(i).textContent='Cargando…');$('speech').textContent='';
-  const [ag,ms,cl]=await Promise.all([agenda(),mensajes(),clima()]);
+  ['cAg','cMs','cCl','cFr'].forEach(i=>$(i).textContent='Cargando…');
+  const hola=saludo(n,nombre);
+  $('speech').textContent=hola;vozInfo('');
+  const datos=Promise.all([agenda(),mensajes(),clima()]);
+  const saludando=say(hola+' Deme un momento mientras reviso su día.');
+  const [ag,ms,cl]=await datos;
   const climaTxt=cl?`${cl.resumen||''}`:'Sin datos de clima de hoy.';
   $('cCl').textContent=climaTxt;
   if(!sample){
-    const t=`Buenos días, ${nombre}. Son las ${pad(n.getHours())}:${pad(n.getMinutes())}. ${climaTxt} Hoy es un buen día para ganar. Arriba.`;
-    $('cAg').textContent='Abrí la página en Claude para leer tu agenda.';$('cMs').textContent='—';$('cFr').textContent='—';$('speech').textContent=t;await say(t);return;
+    const t=`${cl?climaTxt:''} Hoy es un buen día para ganar. Arriba.`.trim();
+    $('cAg').textContent='Abre la página en Claude para leer tu agenda.';$('cMs').textContent='—';$('cFr').textContent='—';$('speech').textContent=hola+' '+t;await saludando;await say(t);return;
   }
-  const prompt=`Sos JARVIS, un mayordomo de IA británico, elegante, con humor seco y muy leal, hablando en español latino neutro, con calidez. Despertás a tu usuario, al que llamás "${nombre}".
+  const prompt=`Eres JARVIS, un mayordomo de IA británico, elegante, con humor seco y muy leal, hablando en español latinoamericano neutro, con calidez y tratando de usted. Estás despertando a tu usuario, al que llamas "${nombre}".
 Fecha y hora local: ${DIAS[n.getDay()]} ${n.getDate()} de ${MESES[n.getMonth()]} de ${n.getFullYear()}, ${pad(n.getHours())}:${pad(n.getMinutes())}. Ciudad: ${cfg.ciudad||'desconocida'}.
 EVENTOS DE HOY (JSON de Google Calendar, puede estar vacío): ${ag}
 CORREOS NO LEÍDOS (JSON de Gmail, puede estar vacío): ${ms}
 CLIMA: ${climaTxt}
 FRASES MOTIVACIONALES YA USADAS (no repitas ninguna ni su idea): ${JSON.stringify(hechas())}
-Devolvé SOLO un JSON con: "agenda" (lista breve de eventos con hora, o "Agenda libre"), "mensajes" (hasta 5 remitentes con su asunto resumido, o "Bandeja tranquila"), "frase" (una frase motivacional ORIGINAL y nueva, corta y potente), "guion" (lo que JARVIS dice en voz alta, máximo 900 caracteres: saludo con la hora, clima, agenda, mensajes importantes, la frase y un cierre para levantarse; texto plano sin emojis ni markdown). No inventes eventos, correos ni clima.`;
+Ya lo saludé y le dije la hora: no repitas el saludo. Devuelve SOLO un JSON con: "agenda" (lista breve de eventos con hora, o "Agenda libre"), "mensajes" (hasta 5 remitentes con su asunto resumido, o "Bandeja tranquila"), "frase" (una frase motivacional ORIGINAL y nueva, corta y potente), "guion" (lo que JARVIS dice en voz alta, máximo 900 caracteres, empezando directo por el clima: clima, agenda, mensajes importantes, la frase y un cierre para levantarse; texto plano sin emojis ni markdown). No inventes eventos, correos ni clima.`;
   let r;
   try{r=await sample.json(prompt,{modelTier:'default'})}catch(e){r=null}
-  if(!r||!r.guion){const t=`Buenos días, ${nombre}. Tuve un problema armando el informe, pero el día no espera. Arriba.`;$('speech').textContent=t;['cAg','cMs','cFr'].forEach(i=>$(i).textContent='—');await say(t);return}
+  await saludando;
+  if(!r||!r.guion){const t='Tuve un problema armando el informe, pero el día no espera. Arriba.';$('speech').textContent=hola+' '+t;['cAg','cMs','cFr'].forEach(i=>$(i).textContent='—');await say(t);return}
   const txt=v=>Array.isArray(v)?v.join('\n'):String(v??'');
-  $('cAg').textContent=txt(r.agenda);$('cMs').textContent=txt(r.mensajes);$('cFr').textContent=txt(r.frase);$('speech').textContent=txt(r.guion);
+  $('cAg').textContent=txt(r.agenda);$('cMs').textContent=txt(r.mensajes);$('cFr').textContent=txt(r.frase);$('speech').textContent=hola+' '+txt(r.guion);
   const fr=LS.get('frases',[]);fr.push(txt(r.frase));LS.set('frases',fr.slice(-120));
   await say(txt(r.guion).slice(0,1900));
 }
@@ -221,11 +236,11 @@ $('f').addEventListener('submit',e=>{
   e.preventDefault();unlockAudio();keepAwake();
   cfg={hora:$('hora').value||'07:00',nombre:$('nombre').value.trim(),ciudad:$('ciudad').value.trim(),armada:true};LS.set('cfg',cfg);saveCfgDb();
   const n=new Date(),[h,m]=cfg.hora.split(':').map(Number);if(n.getHours()*60+n.getMinutes()>=h*60+m){lastFired=todayKey(n);LS.set('lastFired',lastFired)}else{lastFired='';LS.set('lastFired','')}
-  $('st').innerHTML='Alarma activada para las <b></b>, todos los días. Dejá esta pestaña abierta.';$('st').querySelector('b').textContent=cfg.hora;
+  $('st').innerHTML='Alarma activada para las <b></b>, todos los días. Deja esta pestaña abierta.';$('st').querySelector('b').textContent=cfg.hora;
   $('armar').textContent='Guardar cambios';tick();
 });
-$('probar').onclick=()=>{unlockAudio();chime();cfg.nombre=$('nombre').value.trim();cfg.ciudad=$('ciudad').value.trim();ringing=true;$('parar').hidden=false;briefing().finally(()=>{})};
-if(cfg.armada){$('armar').textContent='Guardar cambios';$('st').innerHTML='Alarma activada para las <b></b>. Tocá la página una vez para habilitar el sonido.';$('st').querySelector('b').textContent=cfg.hora;document.addEventListener('pointerdown',()=>{unlockAudio();keepAwake()},{once:true})}
+$('probar').onclick=()=>{unlockAudio();chime();cfg.nombre=$('nombre').value.trim();cfg.ciudad=$('ciudad').value.trim();ringing=true;$('parar').hidden=false;briefing().finally(()=>{if(ringing)vozInfo('Listo. Toca "Ya estoy despierto" para cerrar.')})};
+if(cfg.armada){$('armar').textContent='Guardar cambios';$('st').innerHTML='Alarma activada para las <b></b>. Toca la página una vez para habilitar el sonido.';$('st').querySelector('b').textContent=cfg.hora;document.addEventListener('pointerdown',()=>{unlockAudio();keepAwake()},{once:true})}
 }
 </script>
 </body>
