@@ -106,9 +106,13 @@ object ElevenLabs {
         /** Clave inválida, sin permisos o sin créditos: no sirve reintentar enseguida. */
         val permanent: Boolean get() = status in 400..403 || status == 404 || status == 422
 
+        /** A la clave le falta un permiso (las claves de ElevenLabs vienen restringidas). */
+        val missingPermission: Boolean
+            get() = "missing the permission" in detail || "missing_permission" in detail
+
         /** El problema es el modelo (no existe, no está en tu plan o no acepta un ajuste): sirve probar otro. */
         val modelProblem: Boolean
-            get() = (status in 400..404 || status == 422) && MODEL_WORDS.any { it in detail }
+            get() = (status in 400..404 || status == 422) && !missingPermission && MODEL_WORDS.any { it in detail }
     }
 
     private val MODEL_WORDS = listOf("model", "eleven_v", "eleven v", "stability", "voice_settings", "speed", "language_code")
@@ -303,12 +307,12 @@ object ElevenLabs {
         val all = (text + " " + status.orEmpty()).lowercase(Locale.ROOT)
         val hint = when {
             "quota" in all -> "se acabaron los créditos de este mes"
+            "missing the permission" in all || "missing_permission" in all ->
+                faltaPermiso(PERMISO.find(all)?.groupValues?.get(1))
             "model" in all || "eleven_v" in all || "eleven v" in all -> "ese modelo no está disponible para tu cuenta"
             "free user" in all || "free_user" in all || "not available for free" in all ->
                 "esa voz no se puede usar con la cuenta gratis: elige una que no diga «agregada»"
             "unusual" in all -> "ElevenLabs pausó la cuenta gratis por «actividad inusual» (pasa con VPN o proxy)"
-            "missing the permission" in all || "missing_permission" in all ->
-                "a la clave le falta un permiso: créala con acceso a Text to Speech y a Voices"
             "invalid api key" in all || "invalid_api_key" in all || (code == 401 && text.isBlank()) ->
                 "la clave no es válida"
             "voice_not_found" in all -> "esa voz ya no está en tu cuenta"
@@ -322,6 +326,18 @@ object ElevenLabs {
             else -> "HTTP $code"
         }
         return ApiException(code, message, all)
+    }
+
+    private val PERMISO = Regex("permission ([a-z_]+)")
+
+    /** Qué permiso le falta a la clave, con el nombre que tiene en la web de ElevenLabs. */
+    private fun faltaPermiso(permission: String?): String = when (permission) {
+        "voices_read" -> "a la clave le falta el permiso «Voces» (Voices) de lectura; ojo, no es «Voz a voz»"
+        "text_to_speech" -> "a la clave le falta el permiso «Texto a voz» (Text to Speech)"
+        "user_read" -> "a la clave le falta el permiso «Usuario» (User) de lectura"
+        "models_read" -> "a la clave le falta el permiso «Modelos» (Models) de lectura"
+        null -> "a la clave le falta un permiso: dale «Texto a voz» y «Voces» de lectura"
+        else -> "a la clave le falta el permiso $permission"
     }
 
     internal fun parseVoice(o: JSONObject): Voice? {

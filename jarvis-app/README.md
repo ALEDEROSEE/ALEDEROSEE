@@ -86,7 +86,7 @@ Si fuerzas la detención de la app, Android borra sus alarmas: ábrela una vez y
 
 [ElevenLabs](https://elevenlabs.io) tiene voces de IA mucho más naturales que las del teléfono, y que hablan con emociones. Si pegas una clave de su API, Jarvis habla con la voz que elijas:
 
-1. Crea una cuenta en elevenlabs.io (la gratis sirve) y una clave en la sección *API Keys*. Si al crearla limitas sus permisos, deja activados los de texto a voz (*Text to Speech*) y voces (*Voices*); para ver los créditos en la app, también el de usuario (*User*).
+1. Crea una cuenta en elevenlabs.io (la gratis sirve) y una clave en la sección *API Keys*. Las claves vienen restringidas: dale los permisos *Texto a voz* (*Text to Speech*), *Voces* (*Voices*) de lectura y, para ver los créditos en la app, *Usuario* (*User*) de lectura. Ojo: *Voces* no es *Voz a voz* (*Speech to Speech*), que no hace falta. Si falta uno, la app te dice cuál; arréglalo en la web y vuelve a la app, que lo intenta de nuevo.
 2. En la app, pégala en *Voz de IA · ElevenLabs* y toca *Guardar clave*. Jarvis trae las voces de tu cuenta, elige la mejor del tipo que tengas (masculina o femenina) y te hace oír una muestra.
 3. Si quieres otra, elígela en la lista. Una voz de mujer o de hombre también cambia el tipo de voz, el efecto y cómo escribe Claude. Si elegiste una voz en la web y no aparece, agrégala a *Mis voces* en ElevenLabs y toca *Actualizar*.
 

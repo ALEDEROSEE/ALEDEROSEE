@@ -381,6 +381,16 @@ class MainActivity : Activity() {
             ),
             lp(),
         )
+        addView(
+            label(
+                "Al crear la clave en elevenlabs.io (sección API Keys), dale estos permisos: «Texto a voz» (Text to " +
+                    "Speech), «Voces» (Voices) de lectura y, para ver aquí tus créditos, «Usuario» (User) de lectura. " +
+                    "«Voz a voz» no hace falta.",
+                12f,
+                Pal.DIM,
+            ),
+            lp(top = dp(8)),
+        )
         elevenInput = input(
             "Pega aquí tu clave de ElevenLabs",
             "",
@@ -458,8 +468,7 @@ class MainActivity : Activity() {
                     "velocidad solo cambia el modelo rápido, y el tono solo la voz del teléfono. " +
                     "Privacidad: con la voz de IA, todo lo que Jarvis dice (el informe con el clima, tus eventos" +
                     (if (MessageStore.isSupported(this@MainActivity)) " y tus mensajes" else "") +
-                    ") se envía a ElevenLabs para convertirlo en audio. La clave se guarda solo en este teléfono. " +
-                    "Créala gratis en elevenlabs.io, en la sección API Keys de tu cuenta.",
+                    ") se envía a ElevenLabs para convertirlo en audio. La clave se guarda solo en este teléfono.",
                 12f,
                 Pal.DIM,
             ),
@@ -583,6 +592,8 @@ class MainActivity : Activity() {
         updateNext()
         updateChips()
         if (voiceReady == true) loadVoices() else updateVoiceNote()
+        // Si la voz de IA falló (por ejemplo, por un permiso que ya arreglaste en la web), se vuelve a intentar.
+        if (prefs.elevenError.isNotBlank()) speaker?.resetCloud()
         updateElevenStatus()
         loadEleven()
         updateAiStatus()
@@ -1021,7 +1032,8 @@ class MainActivity : Activity() {
                 }
                 null
             } catch (e: ElevenLabs.ApiException) {
-                "No pude traer tus voces: ${e.message}."
+                "No pude traer tus voces: ${e.message}." +
+                    (if (e.missingPermission) " Arréglalo en elevenlabs.io, en API Keys, y vuelve a la app." else "")
             } catch (e: java.io.IOException) {
                 Log.w(TAG, "ElevenLabs", e)
                 "Sin conexión con ElevenLabs. Lo intentaré de nuevo al volver a la app."
