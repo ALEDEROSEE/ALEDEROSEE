@@ -180,6 +180,13 @@ object Briefing {
         return persona(name, female, coqueta) + "\n" + base + (if (tones) "\n" + tonesText(coqueta) else "")
     }
 
+    /** Para probar la clave recién guardada: un saludo corto que Jarvis dice en voz alta. */
+    internal fun helloPrompt(name: String, tones: Boolean): String =
+        "Esto es solo una prueba de conexión, no el informe. Saluda a $name en una o dos frases cortas (máximo 30 " +
+            "palabras): cuéntale que ya tienes tu cerebro de IA conectado y que cada mañana le contarás su día. " +
+            (if (tones) "Usa solo una o dos etiquetas de tono. " else "") +
+            "Responde solo con lo que dirás en voz alta."
+
     /** Quién es Jarvis para Claude, según la voz y la personalidad elegidas. */
     internal fun persona(name: String, female: Boolean, coqueta: Boolean): String = when {
         coqueta ->

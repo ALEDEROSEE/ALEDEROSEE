@@ -108,16 +108,16 @@ Si pegas una clave de IA en *Cerebro con IA*, cada mañana una IA redacta el inf
 
 1. Entra a [aistudio.google.com](https://aistudio.google.com) con tu cuenta de Google.
 2. Toca *Get API key* (Obtener clave de API) y luego *Create API key*. La clave puede empezar con `AIza` o con `AQ.`.
-3. Pégala en *Cerebro con IA* → *Guardar clave* y toca *Probar alarma*.
+3. Pégala en *Cerebro con IA* → *Guardar clave*. La app la prueba en el acto: Jarvis te saluda en voz alta con una frase que escribió Gemini, y la tarjeta dice «¡Funciona!» o el motivo si falló. Luego, *Probar alarma* te deja oír el informe completo.
 
-- No pide tarjeta: el plan gratis tiene un límite diario (unas 20 peticiones al día en los modelos Flash), y la alarma usa una por mañana.
+- No pide tarjeta: el plan gratis tiene un límite diario (unas 20 peticiones al día en los modelos Flash), y la alarma usa una por mañana. Cada prueba de la clave (al guardarla o con *Probar la clave*) también usa una.
 - Usa `gemini-flash-latest`, el alias que Google mueve a su Flash vigente, con razonamiento bajo para que responda rápido. Si se acaba su cuota, prueba `gemini-flash-lite-latest`, y si Google retiró un modelo, el que sugiera el error.
 - **Privacidad**: en el plan gratis, Google puede usar lo que se envía para mejorar sus productos, y algunas personas pueden leerlo. Por eso a Gemini solo le llegan el clima, la hora y el título de tus eventos y cuántos mensajes recibiste en cada app, sin remitentes, textos ni direcciones. Si tu agenda tiene algo que no quieres compartir, no uses esta opción.
 
 ### De pago: Claude
 
 1. Entra a [platform.claude.com](https://platform.claude.com) (la consola de Claude; es una cuenta aparte de la app de Claude) y compra créditos en *Billing*.
-2. Crea una clave en *API Keys*, pégala en *Cerebro con IA* → *Guardar clave* y toca *Probar alarma*.
+2. Crea una clave en *API Keys* y pégala en *Cerebro con IA* → *Guardar clave*. Igual que con Gemini, la app la prueba al guardarla y Jarvis te saluda con una frase de Claude.
 
 - Cuesta unos centavos de dólar por mañana (normalmente menos de 2 $ al mes con una alarma diaria). Los planes de la app de Claude no pagan la API, salvo los que traen créditos de API incluidos.
 - Usa el modelo Claude Opus 5.5 con el SDK oficial de Java, con esfuerzo bajo para que responda rápido, y el *fallback* del lado del servidor: si el modelo declina la solicitud, la API la reintenta sola con un modelo de respaldo.

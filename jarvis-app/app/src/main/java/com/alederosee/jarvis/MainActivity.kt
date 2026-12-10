@@ -52,6 +52,7 @@ class MainActivity : Activity() {
         val DIAS = listOf("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")
         const val DOWNLOADS = "https://github.com/ALEDEROSEE/ALEDEROSEE/releases/tag/jarvis-latest"
         const val GOOGLE_TTS = "com.google.android.tts"
+        const val AI_TEST_TIMEOUT_MS = 45_000L
     }
 
     private val main = Handler(Looper.getMainLooper())
@@ -72,6 +73,7 @@ class MainActivity : Activity() {
     private lateinit var voiceNote: TextView
     private lateinit var voiceFix: TextView
     private lateinit var keyInput: EditText
+    private lateinit var aiTestButton: TextView
     private lateinit var aiStatus: TextView
     private lateinit var permsBox: LinearLayout
     private lateinit var lastText: TextView
@@ -115,6 +117,12 @@ class MainActivity : Activity() {
 
     /** Al guardar una clave nueva, se elige sola la mejor voz y suena una muestra. */
     private var elevenPick = false
+
+    // Prueba de la clave de IA recién guardada (solo mientras la app está abierta).
+    private var aiTesting = false
+    private var aiTestGen = 0
+    private var aiTestLine: String? = null
+    private var aiTestError: String? = null
 
     private val ticker = object : Runnable {
         override fun run() {
@@ -540,6 +548,8 @@ class MainActivity : Activity() {
             pill("Borrar") {
                 prefs.apiKey = ""
                 prefs.lastAiError = ""
+                aiTestLine = null
+                aiTestError = null
                 updateAiStatus()
                 toast("Clave borrada")
             },
@@ -548,6 +558,11 @@ class MainActivity : Activity() {
         addView(row, lp(top = dp(10)))
         aiStatus = label("", 13f, Pal.DIM)
         addView(aiStatus, lp(top = dp(10)))
+        aiTestButton = smallPill("Probar la clave") {
+            toast("Probando tu clave…")
+            testAiKey()
+        }
+        addView(aiTestButton, lp(w = WRAP, top = dp(8)))
         addView(
             label(
                 "Privacidad: con clave, cada mañana se envían a la IA el clima y tus eventos de hoy para redactar " +
@@ -688,14 +703,32 @@ class MainActivity : Activity() {
         val key = prefs.apiKey
         val tail = key.takeLast(4)
         val ia = Cerebro.of(key)?.label.orEmpty()
+        val testError = aiTestError
+        val testLine = aiTestLine
         aiStatus.text = when {
             key.isBlank() -> "Estado: sin clave. Jarvis usa su repertorio propio."
+            aiTesting -> "Clave de $ia guardada (…$tail). Probando si $ia responde…"
+            testError != null ->
+                "Clave de $ia guardada (…$tail), pero la prueba falló: $testError. Mientras no funcione, Jarvis usa " +
+                    "su repertorio propio."
             prefs.lastAiError.isNotBlank() ->
                 "Clave de $ia guardada (…$tail). El último intento falló: ${prefs.lastAiError}. " +
                     "Ese día se usó el repertorio propio."
+            testLine != null ->
+                "¡Funciona! $ia respondió: «${Texto.sinEtiquetas(testLine)}» Desde ahora $ia redactará tus informes."
             else -> "Clave de $ia guardada (…$tail). $ia redactará el próximo informe."
         }
-        aiStatus.setTextColor(if (key.isNotBlank() && prefs.lastAiError.isNotBlank()) Pal.WARN else Pal.DIM)
+        aiStatus.setTextColor(
+            when {
+                key.isBlank() || aiTesting -> Pal.DIM
+                testError != null || prefs.lastAiError.isNotBlank() -> Pal.WARN
+                testLine != null -> Pal.OK
+                else -> Pal.DIM
+            },
+        )
+        aiTestButton.visibility = if (key.isBlank()) View.GONE else View.VISIBLE
+        aiTestButton.isEnabled = !aiTesting
+        aiTestButton.alpha = if (aiTesting) 0.5f else 1f
         keyInput.hint = if (key.isBlank()) "Pega aquí tu clave de Gemini o de Claude" else "Clave guardada · pega otra para cambiarla"
     }
 
@@ -819,7 +852,7 @@ class MainActivity : Activity() {
     private fun saveKey() {
         val key = keyInput.text.toString().trim()
         if (key.isEmpty()) {
-            toast("Pega la clave primero")
+            toast(if (prefs.apiKey.isBlank()) "Pega la clave primero" else "Pega otra clave, o toca «Probar la clave»")
             return
         }
         if (key.startsWith("sk_")) {
@@ -833,8 +866,74 @@ class MainActivity : Activity() {
         prefs.apiKey = key
         prefs.lastAiError = ""
         keyInput.setText("")
+        toast("Clave de ${Cerebro.of(key)?.label.orEmpty()} guardada: la estoy probando…")
+        testAiKey()
+    }
+
+    /** Le pide a la IA un saludo corto: así se sabe enseguida si la clave funciona, y Jarvis lo dice en voz alta. */
+    private fun testAiKey() {
+        val key = prefs.apiKey
+        val cerebro = Cerebro.of(key) ?: return
+        // Si ya hay una prueba en curso y cambiaste la clave, al terminar esa se prueba la nueva.
+        if (aiTesting) {
+            updateAiStatus()
+            return
+        }
+        aiTesting = true
+        aiTestLine = null
+        aiTestError = null
         updateAiStatus()
-        toast("Clave de ${Cerebro.of(key)?.label.orEmpty()} guardada")
+        val gen = ++aiTestGen
+        val system = Briefing.aiSystem(prefs)
+        val prompt = Briefing.helloPrompt(prefs.name, prefs.tonesOn)
+        Thread {
+            var line: String? = null
+            val error = try {
+                val r = if (cerebro == Cerebro.GEMINI) {
+                    GeminiWriter.write(key, system, prompt)
+                } else {
+                    ClaudeWriter.write(key, system, prompt)
+                }
+                line = r.script
+                null
+            } catch (e: Exception) {
+                Log.w(TAG, "Prueba de la clave de IA", e)
+                if (cerebro == Cerebro.GEMINI) GeminiWriter.errorText(e) else ClaudeWriter.errorText(e)
+            }
+            val said = line
+            main.post { onAiTested(gen, key, said, error) }
+        }.start()
+        // Que la prueba no se quede colgada si la red está muy lenta.
+        main.postDelayed({ onAiTested(gen, key, null, "${cerebro.label} tardó demasiado en responder") }, AI_TEST_TIMEOUT_MS)
+    }
+
+    private fun onAiTested(gen: Int, key: String, line: String?, error: String?) {
+        if (isDestroyed || gen != aiTestGen || !aiTesting) return
+        aiTesting = false
+        if (prefs.apiKey != key) {
+            // Cambiaste la clave mientras se probaba: toca probar la nueva (si la borraste, no hay nada que probar).
+            if (prefs.apiKey.isNotBlank()) testAiKey() else updateAiStatus()
+            return
+        }
+        val ia = Cerebro.of(key)?.label.orEmpty()
+        if (!line.isNullOrBlank()) {
+            aiTestLine = line
+            aiTestError = null
+            prefs.lastAiError = ""
+            updateAiStatus()
+            toast("¡$ia respondió! Tu cerebro con IA funciona.")
+            if (voiceReady == true) {
+                warnIfSilent()
+                speaker?.speak(line, flush = true) {
+                    if (!isDestroyed && cloudActive()) updateElevenStatus()
+                }
+            }
+        } else {
+            aiTestLine = null
+            aiTestError = error ?: "$ia no respondió"
+            updateAiStatus()
+            toast("La clave no funcionó: mira el motivo en la tarjeta")
+        }
     }
 
     // ---------------------------------------------------------------- Voz
