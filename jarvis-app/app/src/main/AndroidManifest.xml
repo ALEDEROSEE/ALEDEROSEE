@@ -21,17 +21,6 @@
         <intent>
             <action android:name="android.intent.action.TTS_SERVICE" />
         </intent>
-        <!-- Apps de mensajería cuyos nombres mostramos en el informe -->
-        <package android:name="com.whatsapp" />
-        <package android:name="com.whatsapp.w4b" />
-        <package android:name="org.telegram.messenger" />
-        <package android:name="com.instagram.android" />
-        <package android:name="com.facebook.orca" />
-        <package android:name="com.google.android.gm" />
-        <package android:name="com.microsoft.office.outlook" />
-        <package android:name="com.google.android.apps.messaging" />
-        <package android:name="com.discord" />
-        <package android:name="org.thoughtcrime.securesms" />
     </queries>
 
     <application
@@ -64,16 +53,6 @@
             android:name=".AlarmService"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
-
-        <service
-            android:name=".MessageListener"
-            android:exported="true"
-            android:label="@string/listener_name"
-            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
-            <intent-filter>
-                <action android:name="android.service.notification.NotificationListenerService" />
-            </intent-filter>
-        </service>
 
         <receiver
             android:name=".AlarmReceiver"

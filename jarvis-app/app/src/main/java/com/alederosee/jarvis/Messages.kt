@@ -4,11 +4,11 @@ import android.app.Notification
 import android.app.Person
 import android.content.ComponentName
 import android.content.Context
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Parcelable
 import android.provider.Settings
-import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
 import org.json.JSONArray
@@ -17,18 +17,6 @@ import java.io.File
 
 /** Un mensaje que llegó como notificación (WhatsApp, Gmail, Telegram…). */
 data class Mensaje(val app: String, val pkg: String, val title: String, val text: String, val time: Long)
-
-/** Escucha las notificaciones de mensajería mientras duermes, para contártelas en el informe. */
-class MessageListener : NotificationListenerService() {
-    override fun onNotificationPosted(sbn: StatusBarNotification?) {
-        if (sbn == null) return
-        try {
-            MessageStore.record(this, sbn)
-        } catch (e: Exception) {
-            Log.w(TAG, "No pude guardar la notificación", e)
-        }
-    }
-}
 
 /** Guarda los mensajes en un archivo privado de la app (nunca salen del teléfono sin tu clave de IA). */
 object MessageStore {
@@ -62,10 +50,28 @@ object MessageStore {
         "com.google.android.apps.classroom" to "Classroom",
     )
 
+    /**
+     * El servicio que lee las notificaciones solo viene en la versión completa: Google Play Protect
+     * bloquea instalar desde el navegador cualquier app que lo tenga.
+     */
+    private const val LISTENER = "com.alederosee.jarvis.MessageListener"
+
+    fun listenerComponent(context: Context): ComponentName = ComponentName(context.packageName, LISTENER)
+
+    /** true en la versión completa (la que puede leer mensajes). */
+    fun isSupported(context: Context): Boolean = try {
+        @Suppress("DEPRECATION")
+        context.packageManager.getServiceInfo(listenerComponent(context), 0)
+        true
+    } catch (e: PackageManager.NameNotFoundException) {
+        false
+    }
+
     fun isListenerEnabled(context: Context): Boolean {
+        if (!isSupported(context)) return false
         val flat = Settings.Secure.getString(context.contentResolver, "enabled_notification_listeners")
             ?: return false
-        val me = ComponentName(context, MessageListener::class.java)
+        val me = listenerComponent(context)
         return flat.split(":").any { ComponentName.unflattenFromString(it) == me }
     }
 

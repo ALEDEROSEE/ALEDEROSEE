@@ -47,6 +47,7 @@ class MainActivity : Activity() {
         const val REQ_NOTIFICATIONS = 1
         const val REQ_CALENDAR = 2
         val DIAS = listOf("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")
+        const val DOWNLOADS = "https://github.com/ALEDEROSEE/ALEDEROSEE/releases/tag/jarvis-latest"
     }
 
     private val main = Handler(Looper.getMainLooper())
@@ -317,8 +318,9 @@ class MainActivity : Activity() {
         addView(aiStatus, lp(top = dp(10)))
         addView(
             label(
-                "Privacidad: con clave, cada mañana se envían a Anthropic el clima, tus eventos de hoy y los " +
-                    "mensajes recibidos (remitente y texto) para redactar el informe. Sin clave, solo sale del " +
+                "Privacidad: con clave, cada mañana se envían a Anthropic el clima, tus eventos de hoy" +
+                    (if (MessageStore.isSupported(this@MainActivity)) " y los mensajes recibidos (remitente y texto)" else "") +
+                    " para redactar el informe. Sin clave, solo sale del " +
                     "teléfono la consulta del clima (a Open-Meteo, con tu ciudad). La clave se guarda solo en " +
                     "este teléfono y la API se cobra por uso en tu cuenta de Anthropic. Créala en " +
                     "console.anthropic.com, en la sección API Keys.",
@@ -657,7 +659,16 @@ class MainActivity : Activity() {
         ) { askOrSettings(Manifest.permission.READ_CALENDAR, REQ_CALENDAR) { open(appDetails()) } }
 
         val listenerOn = MessageStore.isListenerEnabled(this)
-        if (listenerOn) {
+        if (!MessageStore.isSupported(this)) {
+            permRow(
+                "Mensajes (versión completa)",
+                "Esta versión no lee tus mensajes: Google bloquea instalar desde el navegador las apps que " +
+                    "leen notificaciones. Si quieres que Jarvis te diga quién te escribió, instala " +
+                    "Jarvis-completa.apk desde la PC (los pasos están en la página de descarga).",
+                null,
+                "Ver cómo",
+            ) { open(Intent(Intent.ACTION_VIEW, Uri.parse(DOWNLOADS))) }
+        } else if (listenerOn) {
             val n = MessageStore.since(this, System.currentTimeMillis() - 24 * 3_600_000L).size
             permRow("Leer mensajes", "Activo. Mensajes de las últimas 24 h: $n (se borran solos).", true, "") {}
         } else {
@@ -774,7 +785,7 @@ class MainActivity : Activity() {
     private fun openListenerSettings() {
         val generic = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
         if (Build.VERSION.SDK_INT >= 30) {
-            val component = ComponentName(this, MessageListener::class.java).flattenToString()
+            val component = MessageStore.listenerComponent(this).flattenToString()
             open(
                 Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
                     .putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, component),

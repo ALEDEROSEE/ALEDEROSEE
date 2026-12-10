@@ -9,6 +9,8 @@ import kotlin.math.roundToInt
 class DayData(
     val events: List<Evento>?,
     val messages: List<Mensaje>,
+    /** false en la versión estándar, que no lee mensajes. */
+    val messagesSupported: Boolean,
     val listenerOn: Boolean,
     val weather: Clima?,
 )
@@ -45,8 +47,9 @@ object Briefing {
             Log.w(TAG, "Calendario", e)
             emptyList()
         }
-        val listenerOn = MessageStore.isListenerEnabled(context)
-        val messages = MessageStore.since(context, messagesSince)
+        val supported = MessageStore.isSupported(context)
+        val listenerOn = supported && MessageStore.isListenerEnabled(context)
+        val messages = if (supported) MessageStore.since(context, messagesSince) else emptyList()
         var weather: Clima? = null
         // Al despertar el teléfono la red puede tardar unos segundos en volver.
         for (attempt in 0 until 3) {
@@ -59,7 +62,7 @@ object Briefing {
             if (weather != null || prefs.city.isBlank()) break
             Thread.sleep(2_000L)
         }
-        return DayData(events, messages, listenerOn, weather)
+        return DayData(events, messages, supported, listenerOn, weather)
     }
 
     // ---------------------------------------------------------------- Plantilla sin IA
@@ -109,6 +112,7 @@ object Briefing {
     }
 
     private fun messagesText(d: DayData): String {
+        if (!d.messagesSupported) return ""
         if (d.messages.isEmpty()) {
             return if (d.listenerOn) {
                 "No recibió mensajes nuevos. Silencio absoluto."
@@ -149,16 +153,23 @@ object Briefing {
         appendLine("AGENDA DE HOY:")
         appendLine(agendaData(d.events))
         appendLine()
-        appendLine("MENSAJES RECIBIDOS DESDE EL ÚLTIMO INFORME:")
-        appendLine(messagesData(d))
-        appendLine()
+        if (d.messagesSupported) {
+            appendLine("MENSAJES RECIBIDOS DESDE EL ÚLTIMO INFORME:")
+            appendLine(messagesData(d))
+            appendLine()
+        }
         appendLine("FRASES MOTIVACIONALES YA USADAS (no repitas ninguna ni su idea):")
         appendLine(if (recentPhrases.isEmpty()) "(ninguna todavía)" else recentPhrases.takeLast(40).joinToString("\n") { "- $it" })
         appendLine()
+        val mensajes = if (d.messagesSupported) {
+            "los mensajes, agrupados por aplicación y destacando lo que parezca importante o urgente; "
+        } else {
+            ""
+        }
         appendLine(
-            "Escribe, en este orden: el clima con un consejo práctico si corresponde; la agenda; los mensajes, " +
-                "agrupados por aplicación y destacando lo que parezca importante o urgente; una frase motivacional " +
-                "nueva y original; y un cierre breve para que se levante. Máximo 170 palabras en total.",
+            "Escribe, en este orden: el clima con un consejo práctico si corresponde; la agenda; $mensajes" +
+                "una frase motivacional nueva y original; y un cierre breve para que se levante. " +
+                "Máximo 170 palabras en total.",
         )
         appendLine()
         appendLine("Responde exactamente con este formato:")

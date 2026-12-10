@@ -34,6 +34,19 @@ android {
         }
     }
 
+    // "estandar" se instala desde el teléfono. "completa" además lee los mensajes, pero Google Play
+    // Protect bloquea instalarla desde el navegador, así que se instala desde la PC con adb.
+    flavorDimensions += "mensajes"
+    productFlavors {
+        create("estandar") {
+            dimension = "mensajes"
+            isDefault = true
+        }
+        create("completa") {
+            dimension = "mensajes"
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false

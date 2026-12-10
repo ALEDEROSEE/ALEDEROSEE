@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Solo la versión completa lee notificaciones. Google Play Protect bloquea instalar desde el
+    navegador cualquier app con este servicio, por eso la versión estándar no lo incluye.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <queries>
+        <!-- Apps de mensajería cuyos nombres mostramos en el informe -->
+        <package android:name="com.whatsapp" />
+        <package android:name="com.whatsapp.w4b" />
+        <package android:name="org.telegram.messenger" />
+        <package android:name="com.instagram.android" />
+        <package android:name="com.facebook.orca" />
+        <package android:name="com.google.android.gm" />
+        <package android:name="com.microsoft.office.outlook" />
+        <package android:name="com.google.android.apps.messaging" />
+        <package android:name="com.discord" />
+        <package android:name="org.thoughtcrime.securesms" />
+    </queries>
+
+    <application>
+        <service
+            android:name="com.alederosee.jarvis.MessageListener"
+            android:exported="true"
+            android:label="@string/listener_name"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+    </application>
+</manifest>
