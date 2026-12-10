@@ -39,6 +39,13 @@ object GeminiWriter {
      */
     internal val MODELS = listOf("gemini-flash-latest", "gemini-flash-lite-latest", "gemini-3.5-flash")
 
+    /** Peticiones como mucho por informe (sin contar el reintento sin razonamiento). */
+    private const val MAX_ATTEMPTS = 5
+
+    /** Pausa base antes de insistir cuando Gemini está saturado. Las pruebas la acortan. */
+    @Volatile
+    internal var pauseMs = 1_000L
+
     /** Error de la API: [status] es el código HTTP y el mensaje, en español. [detail] es la respuesta, en minúsculas. */
     class ApiException(val status: Int, message: String, val detail: String = "") : IOException(message) {
         /** La clave no sirve: no tiene sentido probar otro modelo. */
@@ -48,6 +55,10 @@ object GeminiWriter {
         /** El modelo no existe, se retiró o se acabó su cuota: sirve probar otro. */
         val modelProblem: Boolean
             get() = !keyProblem && (status == 404 || status == 429 || (status == 400 && "model" in detail))
+
+        /** Gemini está saturado o tuvo una falla pasajera: sirve esperar un poco y probar otro modelo. */
+        val busy: Boolean
+            get() = status in 500..599 || "overloaded" in detail
 
         /** El modelo no aceptó el ajuste de razonamiento: se reintenta sin él. */
         val thinkingProblem: Boolean
@@ -60,19 +71,41 @@ object GeminiWriter {
 
     private val SUGERIDO = Regex("use (gemini-[a-z0-9.-]{1,40})")
 
-    /** Redacta el informe con el primer modelo que responda. Corre en un hilo de fondo. */
+    /**
+     * Redacta el informe con el primer modelo que responda. Corre en un hilo de fondo.
+     * Si un modelo se retiró o se quedó sin cuota, pasa al siguiente. Si Gemini está saturado (pasa seguido en el
+     * plan gratis), espera un poco, prueba otro modelo y al final le da una segunda oportunidad al saturado.
+     */
     fun write(apiKey: String, system: String, prompt: String): ClaudeWriter.Result {
         val queue = ArrayDeque(MODELS)
-        val tried = HashSet<String>()
+        val useless = HashSet<String>()
+        val retried = HashSet<String>()
         var last: ApiException? = null
-        while (queue.isNotEmpty() && tried.size < 4) {
+        var busy = 0
+        var attempts = 0
+        while (queue.isNotEmpty() && attempts < MAX_ATTEMPTS) {
             val model = queue.removeFirst()
-            if (!tried.add(model)) continue
+            if (model in useless) continue
+            // Un respiro antes de insistir: 1, 2 y hasta 3 segundos.
+            if (busy > 0) Thread.sleep(pauseMs * minOf(busy, 3))
+            attempts++
             try {
                 return ClaudeWriter.parse(generate(apiKey, model, system, prompt))
             } catch (e: ApiException) {
-                if (!e.modelProblem) throw e
-                e.suggested?.let { if (it !in tried) queue.addFirst(it) }
+                when {
+                    e.busy -> {
+                        busy++
+                        if (retried.add(model)) queue.addLast(model)
+                    }
+                    e.modelProblem -> {
+                        useless += model
+                        e.suggested?.takeIf { it !in useless }?.let {
+                            queue.remove(it)
+                            queue.addFirst(it)
+                        }
+                    }
+                    else -> throw e
+                }
                 last = e
             }
         }
@@ -175,8 +208,8 @@ object GeminiWriter {
             code == 404 -> "ese modelo de Gemini ya no está disponible"
             code == 401 -> "la clave de Gemini no es válida"
             code == 403 -> "esa clave no tiene permiso para usar Gemini: créala en aistudio.google.com"
-            code == 503 || "overloaded" in all -> "Gemini estaba saturado en ese momento"
-            code >= 500 -> "Gemini tuvo un problema en ese momento"
+            code == 503 || "overloaded" in all -> "Gemini estaba saturado; eso es cosa de Google, no de tu clave"
+            code >= 500 -> "Gemini tuvo una falla en ese momento; eso es cosa de Google, no de tu clave"
             else -> null
         }
         val shown = when {
@@ -185,6 +218,13 @@ object GeminiWriter {
             else -> "HTTP $code"
         }
         return ApiException(code, shown, all)
+    }
+
+    /** Fallas pasajeras (Gemini saturado, red lenta o sin conexión): sirve volver a probar en un rato. */
+    fun transient(t: Throwable): Boolean {
+        val chain = generateSequence(t) { it.cause }.take(5).toList()
+        chain.filterIsInstance<ApiException>().firstOrNull()?.let { return it.busy }
+        return chain.any { it is TimeoutException || it is IOException }
     }
 
     /** Explica en español por qué falló, para mostrarlo en la app. */

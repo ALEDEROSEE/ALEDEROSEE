@@ -123,6 +123,7 @@ class MainActivity : Activity() {
     private var aiTestGen = 0
     private var aiTestLine: String? = null
     private var aiTestError: String? = null
+    private var aiTestRetry = false
 
     private val ticker = object : Runnable {
         override fun run() {
@@ -709,8 +710,9 @@ class MainActivity : Activity() {
             key.isBlank() -> "Estado: sin clave. Jarvis usa su repertorio propio."
             aiTesting -> "Clave de $ia guardada (…$tail). Probando si $ia responde…"
             testError != null ->
-                "Clave de $ia guardada (…$tail), pero la prueba falló: $testError. Mientras no funcione, Jarvis usa " +
-                    "su repertorio propio."
+                "Clave de $ia guardada (…$tail), pero la prueba falló: $testError. " +
+                    (if (aiTestRetry) "Vuelve a tocar «Probar la clave» en unos minutos. " else "") +
+                    "Mientras no funcione, Jarvis usa su repertorio propio."
             prefs.lastAiError.isNotBlank() ->
                 "Clave de $ia guardada (…$tail). El último intento falló: ${prefs.lastAiError}. " +
                     "Ese día se usó el repertorio propio."
@@ -888,6 +890,7 @@ class MainActivity : Activity() {
         val prompt = Briefing.helloPrompt(prefs.name, prefs.tonesOn)
         Thread {
             var line: String? = null
+            var retry = false
             val error = try {
                 val r = if (cerebro == Cerebro.GEMINI) {
                     GeminiWriter.write(key, system, prompt)
@@ -898,16 +901,21 @@ class MainActivity : Activity() {
                 null
             } catch (e: Exception) {
                 Log.w(TAG, "Prueba de la clave de IA", e)
+                retry = GeminiWriter.transient(e)
                 if (cerebro == Cerebro.GEMINI) GeminiWriter.errorText(e) else ClaudeWriter.errorText(e)
             }
             val said = line
-            main.post { onAiTested(gen, key, said, error) }
+            val again = retry
+            main.post { onAiTested(gen, key, said, error, again) }
         }.start()
         // Que la prueba no se quede colgada si la red está muy lenta.
-        main.postDelayed({ onAiTested(gen, key, null, "${cerebro.label} tardó demasiado en responder") }, AI_TEST_TIMEOUT_MS)
+        main.postDelayed(
+            { onAiTested(gen, key, null, "${cerebro.label} tardó demasiado en responder", retry = true) },
+            AI_TEST_TIMEOUT_MS,
+        )
     }
 
-    private fun onAiTested(gen: Int, key: String, line: String?, error: String?) {
+    private fun onAiTested(gen: Int, key: String, line: String?, error: String?, retry: Boolean = false) {
         if (isDestroyed || gen != aiTestGen || !aiTesting) return
         aiTesting = false
         if (prefs.apiKey != key) {
@@ -931,8 +939,9 @@ class MainActivity : Activity() {
         } else {
             aiTestLine = null
             aiTestError = error ?: "$ia no respondió"
+            aiTestRetry = retry
             updateAiStatus()
-            toast("La clave no funcionó: mira el motivo en la tarjeta")
+            toast(if (retry) "$ia no respondió esta vez: mira el motivo en la tarjeta" else "La clave no funcionó: mira el motivo en la tarjeta")
         }
     }
 

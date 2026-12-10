@@ -111,7 +111,7 @@ Si pegas una clave de IA en *Cerebro con IA*, cada mañana una IA redacta el inf
 3. Pégala en *Cerebro con IA* → *Guardar clave*. La app la prueba en el acto: Jarvis te saluda en voz alta con una frase que escribió Gemini, y la tarjeta dice «¡Funciona!» o el motivo si falló. Luego, *Probar alarma* te deja oír el informe completo.
 
 - No pide tarjeta: el plan gratis tiene un límite diario (unas 20 peticiones al día en los modelos Flash), y la alarma usa una por mañana. Cada prueba de la clave (al guardarla o con *Probar la clave*) también usa una.
-- Usa `gemini-flash-latest`, el alias que Google mueve a su Flash vigente, con razonamiento bajo para que responda rápido. Si se acaba su cuota, prueba `gemini-flash-lite-latest`, y si Google retiró un modelo, el que sugiera el error.
+- Usa `gemini-flash-latest`, el alias que Google mueve a su Flash vigente, con razonamiento bajo para que responda rápido. Si se acaba su cuota, prueba `gemini-flash-lite-latest`, y si Google retiró un modelo, el que sugiera el error. Si Gemini está saturado (pasa seguido en el plan gratis), espera unos segundos y prueba con otro modelo, hasta cinco intentos.
 - **Privacidad**: en el plan gratis, Google puede usar lo que se envía para mejorar sus productos, y algunas personas pueden leerlo. Por eso a Gemini solo le llegan el clima, la hora y el título de tus eventos y cuántos mensajes recibiste en cada app, sin remitentes, textos ni direcciones. Si tu agenda tiene algo que no quieres compartir, no uses esta opción.
 
 ### De pago: Claude
