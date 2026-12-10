@@ -2,6 +2,8 @@ package com.alederosee.jarvis
 
 import android.content.Context
 import android.media.AudioAttributes
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.media.AudioFormat
 import android.media.AudioTrack
 import android.os.Bundle
@@ -13,6 +15,7 @@ import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
 import android.util.Log
 import java.io.File
+import java.io.IOException
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
@@ -26,7 +29,8 @@ import java.util.concurrent.atomic.AtomicInteger
  * La voz de Jarvis: usa el motor de texto a voz del teléfono (de preferencia el de Google, que tiene
  * voces masculinas en español) por el canal de ALARMA, para que se oiga aunque el volumen multimedia
  * esté en cero. Con el efecto Jarvis activado, cada frase se sintetiza a un archivo, se procesa con
- * [JarvisFx] y se reproduce con AudioTrack.
+ * [JarvisFx] y se reproduce con AudioTrack. Con una clave de ElevenLabs, el audio viene de su voz de IA
+ * y, si falla, de la voz del teléfono.
  */
 class Speaker(context: Context, private val onReady: (Boolean) -> Unit) {
     private val app = context.applicationContext
@@ -44,6 +48,16 @@ class Speaker(context: Context, private val onReady: (Boolean) -> Unit) {
 
     /** Si el motor no logra escribir el audio dos veces, el resto de la sesión habla sin efecto. */
     @Volatile private var fxFailures = 0
+
+    /** Si AudioTrack falla dos veces, el resto de la sesión habla directo con el motor. */
+    @Volatile private var trackFailures = 0
+
+    /** ElevenLabs: tras un corte se espera un minuto; con la clave inválida o sin créditos, no se usa más. */
+    @Volatile private var cloudOffUntil = 0L
+    @Volatile private var cloudBroken = false
+
+    /** La petición a ElevenLabs en curso, para cortarla si se detiene la voz. */
+    @Volatile private var call: ElevenLabs.Call? = null
 
     /** Una frase cuyo final espera el hilo del efecto. */
     private class Wait {
@@ -201,22 +215,24 @@ class Speaker(context: Context, private val onReady: (Boolean) -> Unit) {
     }
 
     /**
-     * Dice [text] en voz alta. Si [flush] es true corta lo que estaba diciendo.
+     * Dice [text] en voz alta. Si [flush] es true corta lo que estaba diciendo. Con [phoneVoice] usa la voz
+     * del teléfono aunque haya una voz de IA configurada.
      * [onDone] se llama en el hilo principal al terminar (o de inmediato si no hay voz).
      */
-    fun speak(text: String, flush: Boolean = false, onDone: (() -> Unit)? = null) {
+    fun speak(text: String, flush: Boolean = false, phoneVoice: Boolean = false, onDone: (() -> Unit)? = null) {
         val engine = tts
         val chunks = split(text)
         if (!ready || engine == null || chunks.isEmpty()) {
             onDone?.let { main.post(it) }
             return
         }
-        if (prefs.jarvisEffect && fxFailures < 2) {
+        val useCloud = !phoneVoice && cloudReady()
+        if (trackFailures < 2 && (useCloud || (prefs.jarvisEffect && fxFailures < 2))) {
             if (flush) cancel()
             val gen = generation
             pending.incrementAndGet()
             try {
-                worker.execute { speakWithEffect(chunks, gen, onDone) }
+                worker.execute { speakWithEffect(chunks, gen, useCloud, onDone) }
             } catch (e: RejectedExecutionException) {
                 pending.decrementAndGet()
                 onDone?.let { main.post(it) }
@@ -244,22 +260,22 @@ class Speaker(context: Context, private val onReady: (Boolean) -> Unit) {
     // ---------------------------------------------------------------- Efecto Jarvis (hilo de fondo)
 
     /** Mientras suena una frase ya se prepara la siguiente, para que no haya silencios largos. */
-    private fun speakWithEffect(chunks: List<String>, gen: Int, onDone: (() -> Unit)?) {
+    private fun speakWithEffect(chunks: List<String>, gen: Int, useCloud: Boolean, onDone: (() -> Unit)?) {
         try {
-            var next = render(chunks[0], gen)
+            var next = render(chunks[0], gen, useCloud)
             for (i in chunks.indices) {
                 if (gen != generation) return
                 val current = next
                 val hasNext = i + 1 < chunks.size
                 val playing = current?.let { startTrack(it) }
+                if (current != null && playing == null && gen == generation) trackFailures++
                 if (current == null || playing == null) {
-                    // No salió el audio con efecto: esta frase va directo, sin efecto.
-                    if (gen == generation) fxFailures++
+                    // No salió el audio procesado: esta frase la dice el motor directamente.
                     speakDirect(chunks[i], gen)
-                    next = if (hasNext) render(chunks[i + 1], gen) else null
+                    next = if (hasNext) render(chunks[i + 1], gen, useCloud) else null
                     continue
                 }
-                next = if (hasNext) render(chunks[i + 1], gen) else null
+                next = if (hasNext) render(chunks[i + 1], gen, useCloud) else null
                 waitTrack(playing, current, gen)
             }
         } catch (e: InterruptedException) {
@@ -275,30 +291,108 @@ class Speaker(context: Context, private val onReady: (Boolean) -> Unit) {
         }
     }
 
-    /** Sintetiza [text] a un WAV temporal y le aplica el efecto. */
-    private fun render(text: String, gen: Int): JarvisFx.Pcm? {
+    /**
+     * El audio de [text] listo para sonar: de ElevenLabs si está configurado y responde; si no, del motor
+     * del teléfono (solo con el efecto activado). Con el efecto, se procesa con [JarvisFx].
+     */
+    private fun render(text: String, gen: Int, useCloud: Boolean): JarvisFx.Pcm? {
+        if (gen != generation) return null
+        val effect = prefs.jarvisEffect
+        val raw = (if (useCloud) fromCloud(text, gen) else null)
+            ?: (if (effect && fxFailures < 2) local(text, gen) else null)
+            ?: return null
+        if (gen != generation) return null
+        return if (effect) {
+            JarvisFx.apply(raw, if (prefs.femaleVoice) JarvisFx.Preset.FEMENINA else JarvisFx.Preset.MASCULINA)
+        } else {
+            JarvisFx.normalize(raw)
+        }
+    }
+
+    private fun cloudReady(): Boolean =
+        !cloudBroken && prefs.elevenKey.isNotBlank() && prefs.elevenVoiceId.isNotBlank()
+
+    private fun fromCloud(text: String, gen: Int): JarvisFx.Pcm? {
+        if (!cloudReady() || gen != generation || SystemClock.uptimeMillis() < cloudOffUntil || !online()) return null
+        val c = ElevenLabs.Call()
+        call = c
+        return try {
+            // Si se detuvo justo ahora, cancelEffect() no alcanzó a ver esta petición.
+            if (gen != generation) return null
+            val pcm = ElevenLabs.speak(
+                prefs.elevenKey,
+                prefs.elevenVoiceId,
+                text,
+                prefs.elevenBest,
+                prefs.speechRate,
+                File(app.cacheDir, "voz-ia"),
+                c,
+            )
+            if (prefs.elevenError.isNotEmpty()) prefs.elevenError = ""
+            pcm
+        } catch (e: ElevenLabs.ApiException) {
+            Log.w(TAG, "ElevenLabs: ${e.message}")
+            prefs.elevenError = e.message.orEmpty()
+            if (e.permanent) cloudBroken = true else cloudOffUntil = SystemClock.uptimeMillis() + 60_000L
+            null
+        } catch (e: Exception) {
+            // Cortada a propósito (se detuvo la voz): no es un error.
+            if (c.cancelled || gen != generation) return null
+            Log.w(TAG, "ElevenLabs no respondió", e)
+            if (e is IOException) {
+                prefs.elevenError = "sin conexión con ElevenLabs"
+                cloudOffUntil = SystemClock.uptimeMillis() + 60_000L
+            } else {
+                // Algo raro (p. ej., la clave con caracteres inválidos): se repetiría siempre.
+                prefs.elevenError = "error inesperado (${e.javaClass.simpleName})"
+                cloudBroken = true
+            }
+            null
+        } finally {
+            if (call === c) call = null
+        }
+    }
+
+    /** Vuelve a intentar con ElevenLabs tras un error (al cambiar la clave o la voz). */
+    fun resetCloud() {
+        cloudBroken = false
+        cloudOffUntil = 0L
+    }
+
+    /** true si hay una red con internet (sin red, ni se intenta ElevenLabs y no se pierde tiempo). */
+    private fun online(): Boolean = try {
+        val cm = app.getSystemService(ConnectivityManager::class.java)
+        val caps = cm?.getNetworkCapabilities(cm.activeNetwork)
+        caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+    } catch (e: Exception) {
+        true
+    }
+
+    /** Sintetiza [text] con el motor del teléfono a un WAV temporal y lo lee. */
+    private fun local(text: String, gen: Int): JarvisFx.Pcm? {
         val engine = tts ?: return null
-        if (gen != generation || fxFailures >= 2) return null
+        if (gen != generation) return null
         val id = FX_PREFIX + ids.incrementAndGet()
         val file = File(app.cacheDir, "$id.wav")
         val wait = Wait()
         waits[id] = wait
+        var pcm: JarvisFx.Pcm? = null
         try {
-            if (engine.synthesizeToFile(text, Bundle(), file, id) != TextToSpeech.SUCCESS) return null
-            if (!wait.latch.await(10L + text.length / 25, TimeUnit.SECONDS)) return null
-            if (!wait.ok || gen != generation) return null
-            val pcm = JarvisFx.readWav(file) ?: return null
-            if (pcm.samples.isEmpty()) return null
-            return JarvisFx.apply(pcm, if (prefs.femaleVoice) JarvisFx.Preset.FEMENINA else JarvisFx.Preset.MASCULINA)
+            if (engine.synthesizeToFile(text, Bundle(), file, id) == TextToSpeech.SUCCESS &&
+                wait.latch.await(10L + text.length / 25, TimeUnit.SECONDS) && wait.ok
+            ) {
+                pcm = JarvisFx.readWav(file)?.takeIf { it.samples.isNotEmpty() }
+            }
         } catch (e: InterruptedException) {
             throw e
         } catch (e: Exception) {
             Log.w(TAG, "No pude preparar la voz con efecto", e)
-            return null
         } finally {
             waits.remove(id)
             file.delete()
         }
+        if (pcm == null && gen == generation) fxFailures++
+        return pcm
     }
 
     private fun startTrack(pcm: JarvisFx.Pcm): AudioTrack? {
@@ -375,7 +469,8 @@ class Speaker(context: Context, private val onReady: (Boolean) -> Unit) {
     /** Corta la voz con efecto que esté sonando y descarta la que estaba en cola. */
     private fun cancelEffect() {
         generation++
-        // Despierta al hilo del efecto si estaba esperando al motor.
+        // Corta la descarga de ElevenLabs y despierta al hilo del efecto si estaba esperando al motor.
+        call?.cancel()
         waits.values.forEach { it.latch.countDown() }
         track?.let { t ->
             try {

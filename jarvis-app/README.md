@@ -8,7 +8,7 @@ App de Android que te despierta todos los días con voz al estilo Jarvis. A la h
 4. Te dice una **frase motivacional distinta cada día**.
 5. Si no tocas "Ya estoy despierto", insiste con el tono de alarma, vibración y avisos hablados.
 
-La voz es la del motor de texto a voz del teléfono, ajustada (voz grave, ritmo pausado) para sonar a mayordomo. Es *estilo* Jarvis, no la voz del actor de las películas.
+La voz es la del motor de texto a voz del teléfono, ajustada (voz grave, ritmo pausado) para sonar a mayordomo, o una voz de IA realista de ElevenLabs si pegas tu clave. Es *estilo* Jarvis, no la voz del actor de las películas.
 
 ## Instalarla
 
@@ -82,6 +82,20 @@ Si fuerzas la detención de la app, Android borra sus alarmas: ábrela una vez y
 - En *Personalizar* también eliges la velocidad, el tono (más bajo = más grave), tu nombre y tu ciudad.
 - Habla por el volumen de **alarma**, así que se oye aunque el volumen multimedia esté en cero. Durante la alarma lo sube al 80 % si está más bajo y luego lo devuelve a como estaba.
 
+## Voz de IA con ElevenLabs (opcional)
+
+[ElevenLabs](https://elevenlabs.io) tiene voces de IA mucho más naturales que las del teléfono. Si pegas una clave de su API, Jarvis habla con la voz que elijas:
+
+1. Crea una cuenta en elevenlabs.io (la gratis sirve) y una clave en la sección *API Keys*. Si al crearla limitas sus permisos, deja activados los de texto a voz (*Text to Speech*) y voces (*Voices*); para ver los créditos en la app, también el de usuario (*User*).
+2. En la app, pégala en *Voz de IA · ElevenLabs* y toca *Guardar clave*. Jarvis trae las voces de tu cuenta, elige la mejor del tipo que tengas (masculina o femenina) y te hace oír una muestra.
+3. Si quieres otra, elígela en la lista. Una voz de mujer o de hombre también cambia el tipo de voz, el efecto y cómo escribe Claude.
+
+- Primero aparecen las voces **predeterminadas** de ElevenLabs: con la cuenta gratis, la API no deja usar las de su biblioteca (en la lista dicen "agregada").
+- **Créditos**: la cuenta gratis trae 10 000 al mes. El modelo rápido (Flash v2.5) gasta entre medio y un crédito por letra, y el de *Máxima calidad* (Multilingual v2), uno por letra. Un informe de la mañana tiene unas 1000 a 1300 letras, así que alcanza para una o dos semanas de alarmas. La app muestra cuántos llevas usados. Las frases cortas que se repiten (recordatorios, despedidas, la muestra) quedan guardadas en el teléfono para no pagarlas dos veces.
+- **Respaldo**: si no hay internet, ElevenLabs no responde o se acabaron los créditos, habla la voz del teléfono y la app muestra el motivo. La voz que eliges en *Personalizar* queda como respaldo.
+- El audio llega en PCM a 24 kHz y pasa por el mismo efecto Jarvis, si lo tienes activado. La velocidad también se aplica; el tono, no.
+- Como con la voz del teléfono, no se imita a ninguna persona real: eliges entre las voces de ElevenLabs.
+
 ## Cerebro con IA (opcional)
 
 Sin configurar nada, Jarvis arma el informe con sus propias plantillas y un repertorio de frases que recorre sin repetir.
@@ -100,6 +114,7 @@ Si pegas una clave de la API de Anthropic en la app, cada mañana **Claude** red
 - Los mensajes se guardan como máximo 36 horas y se borran al apagar la alarma con *Ya estoy despierto*.
 - El clima se consulta a [Open-Meteo](https://open-meteo.com) con el nombre de tu ciudad (sin clave ni cuenta).
 - Solo si guardas una clave de Anthropic, cada mañana se envían a Anthropic el clima, tus eventos de hoy y, en la versión completa, los mensajes recibidos (remitente y texto) para redactar el informe.
+- Solo si guardas una clave de ElevenLabs y eliges una voz de IA, todo lo que dice Jarvis (el informe con el clima, tus eventos y, en la versión completa, tus mensajes) se envía a ElevenLabs para convertirlo en audio. Hasta 60 frases cortas quedan en el caché de la app.
 
 ## Firma y actualizaciones
 
@@ -137,7 +152,8 @@ Kotlin, sin librerías de AndroidX para que la APK sea liviana. Lo principal:
 | --- | --- |
 | `AlarmScheduler.kt` | Programa la alarma diaria con `AlarmManager.setAlarmClock`. |
 | `AlarmService.kt` | Servicio en primer plano: tono, saludo, informe, insistencia, posponer y apagar. |
-| `Speaker.kt` | La voz: motor de Google, elección de voz masculina y reproducción por el canal de alarma. |
+| `Speaker.kt` | La voz: ElevenLabs si está configurado y, si no, el motor de Google; elección de voz y reproducción por el canal de alarma. |
+| `ElevenLabs.kt` | Voz de IA opcional: trae las voces y los créditos de tu cuenta y genera el audio con la API de ElevenLabs. |
 | `JarvisFx.kt` | El efecto Jarvis (ecualización, doblaje digital y sala corta) y la medición del tono de una voz. |
 | `VoiceProbe.kt` | Escucha cada voz en español una vez y mide su tono, para saber si es masculina o femenina. |
 | `Briefing.kt` | Junta clima, agenda y mensajes, y arma el guion (plantilla o Claude). |

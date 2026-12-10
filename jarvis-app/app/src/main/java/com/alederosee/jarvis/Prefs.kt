@@ -64,6 +64,30 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("femaleVoice", false)
         set(v) = sp.edit().putBoolean("femaleVoice", v).apply()
 
+    /** Clave de la API de ElevenLabs (opcional) para hablar con una voz de IA. */
+    var elevenKey: String
+        get() = sp.getString("elevenKey", "").orEmpty()
+        set(v) = sp.edit().putString("elevenKey", v.trim()).apply()
+
+    /** Voz de ElevenLabs elegida; vacía = usar la voz del teléfono. */
+    var elevenVoiceId: String
+        get() = sp.getString("elevenVoiceId", "").orEmpty()
+        set(v) = sp.edit().putString("elevenVoiceId", v).apply()
+
+    var elevenVoiceName: String
+        get() = sp.getString("elevenVoiceName", "").orEmpty()
+        set(v) = sp.edit().putString("elevenVoiceName", v).apply()
+
+    /** true: modelo de máxima calidad; false: el rápido (Flash), que gasta menos. */
+    var elevenBest: Boolean
+        get() = sp.getBoolean("elevenBest", false)
+        set(v) = sp.edit().putBoolean("elevenBest", v).apply()
+
+    /** Último error de ElevenLabs, para mostrarlo en la app. */
+    var elevenError: String
+        get() = sp.getString("elevenError", "").orEmpty()
+        set(v) = sp.edit().putString("elevenError", v).apply()
+
     /** Tono medido de una voz en Hz: 0 si aún no se midió, -1 si no se pudo medir. */
     fun voicePitch(voiceName: String): Float = sp.getFloat("f0:$voiceName", 0f)
 

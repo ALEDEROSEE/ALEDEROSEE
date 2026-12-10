@@ -17,10 +17,12 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import android.provider.Settings
 import android.speech.tts.TextToSpeech
 import android.speech.tts.Voice
 import android.text.InputType
+import android.text.TextUtils
 import android.text.format.DateFormat
 import android.util.Log
 import android.view.Gravity
@@ -41,7 +43,7 @@ import java.util.Calendar
 import java.util.Locale
 import kotlin.math.roundToInt
 
-/** Pantalla principal: hora de la alarma, voz, clave opcional de IA y permisos. */
+/** Pantalla principal: hora de la alarma, voz (del teléfono o de ElevenLabs), clave opcional de IA y permisos. */
 class MainActivity : Activity() {
 
     private companion object {
@@ -90,6 +92,27 @@ class MainActivity : Activity() {
     /** Mide el tono de las voces nuevas. Cada voz se intenta una sola vez. */
     private var probe: VoiceProbe? = null
     private val probeTried = mutableSetOf<String>()
+
+    private lateinit var voiceHead: TextView
+
+    // Voz de IA (ElevenLabs).
+    private lateinit var elevenInput: EditText
+    private lateinit var elevenStatus: TextView
+    private lateinit var elevenBox: LinearLayout
+    private lateinit var elevenSpinner: Spinner
+    private var elevenVoices: List<ElevenLabs.Voice> = emptyList()
+
+    /** Las voces en el orden de la lista (la posición 0 es "No usar"). */
+    private var elevenShown: List<ElevenLabs.Voice> = emptyList()
+    private var elevenPos = 0
+    private var elevenCredits: Pair<Int, Int>? = null
+    private var elevenLoading = false
+    private var elevenLoadError: String? = null
+    private var elevenLoadedKey = ""
+    private var elevenLoadedAt = 0L
+
+    /** Al guardar una clave nueva, se elige sola la mejor voz y suena una muestra. */
+    private var elevenPick = false
 
     private val ticker = object : Runnable {
         override fun run() {
@@ -184,6 +207,7 @@ class MainActivity : Activity() {
 
         content.addView(alarmCard(), lp(bottom = dp(14)))
         content.addView(voiceCard(), lp(bottom = dp(14)))
+        content.addView(elevenCard(), lp(bottom = dp(14)))
         content.addView(aiCard(), lp(bottom = dp(14)))
         content.addView(permissionsCard(), lp(bottom = dp(14)))
         content.addView(lastCard(), lp(bottom = dp(14)))
@@ -271,28 +295,25 @@ class MainActivity : Activity() {
         kinds.addView(femaleKind, lp(w = 0, weight = 1f, start = dp(6)))
         addView(kinds, lp())
 
-        addView(label("Voz", 13f, Pal.DIM), lp(top = dp(14), bottom = dp(6)))
-        voiceSpinner = Spinner(this@MainActivity).apply {
-            background = rounded(Pal.BG, 12, Pal.LINE)
-            setPopupBackgroundDrawable(rounded(Pal.SURFACE, 12, Pal.LINE))
-            onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-                override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
-                    if (position == voicePos) return
-                    voicePos = position
-                    val name = voiceNames.getOrNull(position)
-                    prefs.voiceName = name
-                    // Si eliges una voz del otro tipo, el efecto y el estilo la siguen.
+        voiceHead = label("Voz", 13f, Pal.DIM)
+        addView(voiceHead, lp(top = dp(14), bottom = dp(6)))
+        voiceSpinner = styledSpinner { position ->
+            if (position != voicePos) {
+                voicePos = position
+                val name = voiceNames.getOrNull(position)
+                prefs.voiceName = name
+                // Si eliges una voz del otro tipo, el efecto y el estilo la siguen. Con la voz de IA
+                // activa, esta es solo la de respaldo y no cambia el tipo.
+                if (!cloudActive()) {
                     when (name?.let { Speaker.gender(prefs, it) }) {
                         Speaker.Gender.FEMENINA -> prefs.femaleVoice = true
                         Speaker.Gender.MASCULINA -> prefs.femaleVoice = false
                         else -> Unit
                     }
-                    showKind()
-                    speaker?.applyPrefs()
-                    sample()
                 }
-
-                override fun onNothingSelected(parent: AdapterView<*>?) = Unit
+                showKind()
+                speaker?.applyPrefs()
+                sample(phone = true)
             }
         }
         addView(voiceSpinner, lp(h = dp(50)))
@@ -334,7 +355,11 @@ class MainActivity : Activity() {
         )
         val pitchSlider = slider("Tono (más bajo = más grave)", 50, 150, (prefs.pitch * 100).roundToInt(), { "$it %" }, {
             prefs.pitch = it / 100f
-        }) { applyAndSample() }
+        }) {
+            // El tono solo cambia la voz del teléfono: la muestra es con esa.
+            speaker?.applyPrefs()
+            sample(phone = true)
+        }
         pitchBar = (pitchSlider as ViewGroup).getChildAt(1) as SeekBar
         addView(pitchSlider)
         voiceTip = label("", 12f, Pal.DIM)
@@ -343,6 +368,75 @@ class MainActivity : Activity() {
             slider("Posponer", 1, 30, prefs.snoozeMinutes, { "$it min" }, { prefs.snoozeMinutes = it }),
         )
         showKind()
+    }
+
+    private fun elevenCard(): View = card("Voz de IA · ElevenLabs (opcional)").apply {
+        addView(
+            label(
+                "Con una clave de ElevenLabs, Jarvis habla con una voz de IA realista, mucho más natural que " +
+                    "la del teléfono, y puedes elegir entre muchas voces de hombre y de mujer. La cuenta gratis " +
+                    "trae 10 000 créditos al mes: alcanzan para una o dos semanas de alarmas. Si no hay internet " +
+                    "o se acaban los créditos, Jarvis usa la voz del teléfono.",
+                14f,
+            ),
+            lp(),
+        )
+        elevenInput = input(
+            "Pega aquí tu clave de ElevenLabs",
+            "",
+            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD,
+        )
+        addView(elevenInput, lp(top = dp(12)))
+        val row = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL }
+        row.addView(pill("Guardar clave", primary = true) { saveElevenKey() }, lp(w = 0, weight = 1f, end = dp(6)))
+        row.addView(pill("Borrar") { clearElevenKey() }, lp(w = 0, weight = 1f, start = dp(6)))
+        addView(row, lp(top = dp(10)))
+        elevenStatus = label("", 13f, Pal.DIM).apply { accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
+        addView(elevenStatus, lp(top = dp(10)))
+
+        elevenBox = LinearLayout(this@MainActivity).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+        }
+        elevenBox.addView(label("Voz de IA", 13f, Pal.DIM), lp(top = dp(14), bottom = dp(6)))
+        elevenSpinner = styledSpinner { onElevenPicked(it) }
+        elevenBox.addView(elevenSpinner, lp(h = dp(50)))
+        val bestRow = LinearLayout(this@MainActivity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val bestText = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
+        bestText.addView(label("Máxima calidad", 16f), lp())
+        bestText.addView(
+            label("Más expresiva, pero tarda un poco más en responder y puede gastar el doble de créditos.", 12f, Pal.DIM),
+            lp(top = dp(2)),
+        )
+        bestRow.addView(bestText, lp(w = 0, weight = 1f))
+        bestRow.addView(
+            themedSwitch("Máxima calidad").apply {
+                isChecked = prefs.elevenBest
+                setOnCheckedChangeListener { _, on ->
+                    prefs.elevenBest = on
+                    if (cloudActive()) sample()
+                }
+            },
+            lp(w = WRAP, start = dp(8)),
+        )
+        elevenBox.addView(bestRow, lp(top = dp(16)))
+        addView(elevenBox, lp())
+
+        addView(
+            label(
+                "La velocidad y el efecto Jarvis también se aplican a la voz de IA; el tono, no. " +
+                    "Privacidad: con la voz de IA, todo lo que Jarvis dice (el informe con el clima, tus eventos" +
+                    (if (MessageStore.isSupported(this@MainActivity)) " y tus mensajes" else "") +
+                    ") se envía a ElevenLabs para convertirlo en audio. La clave se guarda solo en este teléfono. " +
+                    "Créala gratis en elevenlabs.io, en la sección API Keys de tu cuenta.",
+                12f,
+                Pal.DIM,
+            ),
+            lp(top = dp(12)),
+        )
     }
 
     private fun aiCard(): View = card("Cerebro con IA (opcional)").apply {
@@ -461,6 +555,8 @@ class MainActivity : Activity() {
         updateNext()
         updateChips()
         if (voiceReady == true) loadVoices() else updateVoiceNote()
+        updateElevenStatus()
+        loadEleven()
         updateAiStatus()
         buildPerms()
         lastText.text = prefs.lastBriefing.ifBlank {
@@ -565,10 +661,14 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun sample() {
+    /** Una frase de muestra; con [phone] la dice la voz del teléfono aunque esté activa la voz de IA. */
+    private fun sample(phone: Boolean = false) {
         if (voiceReady != true) return
         warnIfSilent()
-        speaker?.speak("Así sonará mi voz cada mañana, ${prefs.name}.", flush = true)
+        speaker?.speak("Así sonará mi voz cada mañana, ${prefs.name}.", flush = true, phoneVoice = phone) {
+            // Si ElevenLabs falló, que se vea el motivo.
+            if (!isDestroyed && cloudActive()) updateElevenStatus()
+        }
     }
 
     private fun applyAndSample() {
@@ -677,30 +777,48 @@ class MainActivity : Activity() {
         }.also { it.start() }
     }
 
-    /** Masculina (Jarvis) o femenina: cambia la voz automática, el tono y el efecto. */
+    /** Masculina (Jarvis) o femenina: cambia la voz automática, el tono, el efecto y la voz de IA. */
     private fun chooseKind(female: Boolean) {
-        if (prefs.femaleVoice != female) {
-            prefs.femaleVoice = female
-            prefs.voiceName = null
-            prefs.pitch = if (female) 1.05f else 0.85f
-            pitchBar.progress = (prefs.pitch * 100).roundToInt() - 50
-            showKind()
-            if (voiceReady == true) {
-                voicesShown = false
-                loadVoices()
-            }
+        setKind(female)
+        // Si habla una voz de IA del otro tipo, se cambia por la mejor del tipo elegido.
+        val current = elevenVoices.firstOrNull { it.id == prefs.elevenVoiceId }
+        if (current != null && current.female == !female) {
+            ElevenLabs.sorted(elevenVoices, female).firstOrNull { it.female == female }?.let { useEleven(it) }
         }
+        if (elevenVoices.isNotEmpty()) showElevenVoices()
+        showKind()
+        updateElevenStatus()
         sample()
+    }
+
+    /** Cambia el tipo de voz: la del teléfono vuelve a la automática de ese tipo, con su tono. */
+    private fun setKind(female: Boolean) {
+        if (prefs.femaleVoice == female) return
+        prefs.femaleVoice = female
+        prefs.voiceName = null
+        prefs.pitch = if (female) 1.05f else 0.85f
+        pitchBar.progress = (prefs.pitch * 100).roundToInt() - 50
+        showKind()
+        if (voiceReady == true) {
+            voicesShown = false
+            loadVoices()
+        }
     }
 
     private fun showKind() {
         val female = prefs.femaleVoice
         markChoice(maleKind, !female)
         markChoice(femaleKind, female)
-        voiceTip.text = if (female) {
-            "Para una voz joven y clara: elige una \"femenina\", deja el tono entre 100 y 110 % y el efecto Jarvis activado."
-        } else {
-            "Para que suene más a Jarvis: elige una voz \"masculina\", deja el tono entre 80 y 90 % y el efecto Jarvis activado."
+        val cloud = cloudActive()
+        voiceHead.text = if (cloud) "Voz del teléfono (respaldo)" else "Voz"
+        voiceTip.text = when {
+            cloud ->
+                "Ahora habla la voz de IA «${prefs.elevenVoiceName}». La del teléfono solo se usa si no hay " +
+                    "internet o créditos, y el tono cambia solo esa."
+            female ->
+                "Para una voz joven y clara: elige una \"femenina\", deja el tono entre 100 y 110 % y el efecto Jarvis activado."
+            else ->
+                "Para que suene más a Jarvis: elige una voz \"masculina\", deja el tono entre 80 y 90 % y el efecto Jarvis activado."
         }
     }
 
@@ -717,26 +835,48 @@ class MainActivity : Activity() {
     private fun setVoiceItems(labels: List<String>, names: List<String?>) {
         voiceNames = names
         voiceLabels = labels
+        voiceSpinner.adapter = styledAdapter(labels)
+        voicePos = names.indexOf(prefs.voiceName).coerceAtLeast(0)
+        voiceSpinner.setSelection(voicePos, false)
+    }
+
+    private fun styledSpinner(onPick: (Int) -> Unit): Spinner = Spinner(this).apply {
+        background = rounded(Pal.BG, 12, Pal.LINE)
+        setPopupBackgroundDrawable(rounded(Pal.SURFACE, 12, Pal.LINE))
+        onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) = onPick(position)
+
+            override fun onNothingSelected(parent: AdapterView<*>?) = Unit
+        }
+    }
+
+    private fun styledAdapter(labels: List<String>): ArrayAdapter<String> {
         val adapter = object : ArrayAdapter<String>(this, android.R.layout.simple_spinner_item, labels) {
             override fun getView(position: Int, convertView: View?, parent: ViewGroup): View =
-                style(super.getView(position, convertView, parent))
+                style(super.getView(position, convertView, parent), dropDown = false)
 
             override fun getDropDownView(position: Int, convertView: View?, parent: ViewGroup): View =
-                style(super.getDropDownView(position, convertView, parent))
+                style(super.getDropDownView(position, convertView, parent), dropDown = true)
 
-            private fun style(v: View): View {
+            private fun style(v: View, dropDown: Boolean): View {
                 (v as? TextView)?.apply {
                     setTextColor(Pal.INK)
                     textSize = 15f
                     setPadding(dp(14), dp(12), dp(14), dp(12))
+                    ellipsize = TextUtils.TruncateAt.END
+                    if (dropDown) {
+                        // En la lista abierta, los nombres largos se ven completos.
+                        setSingleLine(false)
+                        maxLines = 3
+                        minHeight = dp(48)
+                        layoutParams?.height = ViewGroup.LayoutParams.WRAP_CONTENT
+                    }
                 }
                 return v
             }
         }
         adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
-        voiceSpinner.adapter = adapter
-        voicePos = names.indexOf(prefs.voiceName).coerceAtLeast(0)
-        voiceSpinner.setSelection(voicePos, false)
+        return adapter
     }
 
     private fun voiceLabel(v: Voice): String {
@@ -780,6 +920,185 @@ class MainActivity : Activity() {
             open(store, Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA))
         }
     }
+
+    // ---------------------------------------------------------------- Voz de IA (ElevenLabs)
+
+    /** true si hay clave y voz de IA elegida: entonces habla ElevenLabs y el teléfono queda de respaldo. */
+    private fun cloudActive(): Boolean = prefs.elevenKey.isNotBlank() && prefs.elevenVoiceId.isNotBlank()
+
+    private fun saveElevenKey() {
+        val key = elevenInput.text.toString().trim()
+        if (key.isEmpty()) {
+            toast("Pega la clave primero")
+            return
+        }
+        if (key.startsWith("sk-ant-")) {
+            toast("Esa es una clave de Anthropic: va en \"Cerebro con IA\". Aquí va la de ElevenLabs.")
+            return
+        }
+        if (key.any { it.code !in 33..126 }) {
+            toast("La clave tiene espacios o caracteres raros: cópiala de nuevo desde ElevenLabs.")
+            return
+        }
+        if (key != prefs.elevenKey) {
+            elevenVoices = emptyList()
+            elevenCredits = null
+            elevenLoadedKey = ""
+        }
+        prefs.elevenKey = key
+        prefs.elevenError = ""
+        elevenInput.setText("")
+        speaker?.resetCloud()
+        elevenPick = true
+        toast("Clave guardada")
+        loadEleven(force = true)
+    }
+
+    private fun clearElevenKey() {
+        prefs.elevenKey = ""
+        prefs.elevenError = ""
+        elevenVoices = emptyList()
+        elevenCredits = null
+        elevenLoadError = null
+        elevenLoadedKey = ""
+        elevenPick = false
+        showKind()
+        updateElevenStatus()
+        toast("Clave borrada: Jarvis usará la voz del teléfono")
+    }
+
+    /** Trae las voces y los créditos de la cuenta en segundo plano (como mucho cada 2 minutos). */
+    private fun loadEleven(force: Boolean = false) {
+        val key = prefs.elevenKey
+        if (key.isBlank() || elevenLoading) return
+        if (!force && key == elevenLoadedKey && SystemClock.elapsedRealtime() - elevenLoadedAt < 120_000L) return
+        elevenLoading = true
+        elevenLoadError = null
+        updateElevenStatus()
+        Thread {
+            var voices: List<ElevenLabs.Voice>? = null
+            var credits: Pair<Int, Int>? = null
+            val error = try {
+                voices = ElevenLabs.voices(key)
+                credits = try {
+                    ElevenLabs.credits(key)
+                } catch (e: Exception) {
+                    null
+                }
+                null
+            } catch (e: ElevenLabs.ApiException) {
+                "No pude traer tus voces: ${e.message}."
+            } catch (e: java.io.IOException) {
+                Log.w(TAG, "ElevenLabs", e)
+                "Sin conexión con ElevenLabs. Lo intentaré de nuevo al volver a la app."
+            } catch (e: Exception) {
+                Log.w(TAG, "ElevenLabs", e)
+                "ElevenLabs respondió algo que no entendí (${e.javaClass.simpleName})."
+            }
+            val list = voices
+            val used = credits
+            main.post { onElevenLoaded(key, list, used, error) }
+        }.start()
+    }
+
+    private fun onElevenLoaded(key: String, voices: List<ElevenLabs.Voice>?, credits: Pair<Int, Int>?, error: String?) {
+        if (isDestroyed) return
+        elevenLoading = false
+        if (prefs.elevenKey != key) {
+            // Cambiaste o borraste la clave mientras cargaba.
+            loadEleven(force = true)
+            updateElevenStatus()
+            return
+        }
+        elevenLoadError = error
+        if (voices != null) {
+            elevenVoices = voices
+            elevenCredits = credits
+            elevenLoadedKey = key
+            elevenLoadedAt = SystemClock.elapsedRealtime()
+            if (voices.isEmpty()) elevenLoadError = "Tu cuenta de ElevenLabs no tiene voces."
+            val pick = elevenPick && prefs.elevenVoiceId.isBlank()
+            elevenPick = false
+            if (pick) {
+                // La mejor del tipo elegido, para que la oigas enseguida.
+                ElevenLabs.sorted(voices, prefs.femaleVoice).firstOrNull()?.let { v ->
+                    useEleven(v)
+                    v.female?.let { setKind(it) }
+                    sample()
+                }
+            }
+            showElevenVoices()
+            showKind()
+        }
+        updateElevenStatus()
+    }
+
+    /** Llena la lista de voces de IA: primero las del tipo elegido. */
+    private fun showElevenVoices() {
+        var voices = ElevenLabs.sorted(elevenVoices, prefs.femaleVoice)
+        val saved = prefs.elevenVoiceId
+        if (saved.isNotBlank() && voices.none { it.id == saved }) {
+            // No vino en la lista (por ejemplo, una cuenta con más de 300 voces): igual se muestra.
+            val name = prefs.elevenVoiceName.ifBlank { "Voz elegida" }
+            voices = listOf(ElevenLabs.Voice(saved, name, null, null, null, null, false)) + voices
+        }
+        elevenShown = voices
+        elevenSpinner.adapter = styledAdapter(listOf("No usar (voz del teléfono)") + voices.map { it.label })
+        elevenPos = voices.indexOfFirst { it.id == saved } + 1
+        elevenSpinner.setSelection(elevenPos, false)
+    }
+
+    private fun onElevenPicked(position: Int) {
+        if (position == elevenPos) return
+        elevenPos = position
+        val v = elevenShown.getOrNull(position - 1)
+        useEleven(v)
+        // Una voz de IA de mujer o de hombre también cambia el tipo: efecto, estilo y voz de respaldo.
+        v?.female?.let { setKind(it) }
+        showKind()
+        updateElevenStatus()
+        sample()
+    }
+
+    private fun useEleven(v: ElevenLabs.Voice?) {
+        prefs.elevenVoiceId = v?.id.orEmpty()
+        prefs.elevenVoiceName = v?.shortName.orEmpty()
+        prefs.elevenError = ""
+        speaker?.resetCloud()
+    }
+
+    private fun updateElevenStatus() {
+        val key = prefs.elevenKey
+        elevenInput.hint = if (key.isBlank()) "Pega aquí tu clave de ElevenLabs" else "Clave guardada · pega otra para cambiarla"
+        elevenBox.visibility = if (key.isNotBlank() && elevenVoices.isNotEmpty()) View.VISIBLE else View.GONE
+        if (key.isBlank()) {
+            elevenStatus.setTextColor(Pal.DIM)
+            elevenStatus.text = "Estado: sin clave. Jarvis usa la voz del teléfono."
+            return
+        }
+        val cloud = cloudActive()
+        val loadError = elevenLoadError
+        val lastError = prefs.elevenError.takeIf { it.isNotBlank() && cloud }
+        val parts = mutableListOf("Clave guardada (…${key.takeLast(4)}).")
+        when {
+            elevenLoading -> parts += "Cargando tus voces…"
+            loadError != null -> parts += loadError
+            cloud -> parts += "Habla la voz de IA «${prefs.elevenVoiceName}»."
+            elevenVoices.isNotEmpty() -> parts += "Elige una voz de IA para usarla."
+        }
+        elevenCredits?.let { (used, limit) -> parts += "Créditos usados este mes: ${number(used)} de ${number(limit)}." }
+        if (lastError != null) parts += "Último intento: $lastError. Mientras tanto habla la voz del teléfono."
+        elevenStatus.text = parts.joinToString(" ")
+        elevenStatus.setTextColor(
+            when {
+                loadError != null || lastError != null -> Pal.WARN
+                cloud -> Pal.OK
+                else -> Pal.DIM
+            },
+        )
+    }
+
+    private fun number(n: Int): String = String.format(Locale.getDefault(), "%,d", n)
 
     private fun themedSwitch(description: String): Switch = Switch(this).apply {
         val states = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())

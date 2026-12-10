@@ -120,6 +120,17 @@ object JarvisFx {
         return Pcm(out, rate)
     }
 
+    /** Solo ajusta el volumen para que el pico quede en -1 dB (para la voz de IA sin efecto). */
+    fun normalize(input: Pcm): Pcm {
+        var peak = 1
+        for (s in input.samples) peak = max(peak, abs(s.toInt()))
+        val gain = 0.89f * 32767f / peak
+        return Pcm(
+            ShortArray(input.samples.size) { (input.samples[it] * gain).roundToInt().coerceIn(-32768, 32767).toShort() },
+            input.rate,
+        )
+    }
+
     /**
      * Tono (frecuencia fundamental) típico de la voz, en Hz, o null si no se pudo medir.
      * Las voces masculinas suelen estar entre 85 y 155 Hz y las femeninas entre 165 y 255 Hz.
