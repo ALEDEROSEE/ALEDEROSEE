@@ -2,4 +2,11 @@
 <resources>
     <string name="app_name">Jarvis</string>
     <string name="listener_name">Jarvis: mensajes del informe</string>
+    <string name="chat_name">Hablar con Jarvis</string>
+    <string name="atajo_hablar">Hablar</string>
+    <string name="atajo_hablar_largo">Hablar con Jarvis</string>
+    <string name="atajo_escribir">Escribir</string>
+    <string name="atajo_escribir_largo">Escribirle a Jarvis</string>
+    <string name="atajo_dia">Mi día</string>
+    <string name="atajo_dia_largo">¿Cómo viene mi día?</string>
 </resources>

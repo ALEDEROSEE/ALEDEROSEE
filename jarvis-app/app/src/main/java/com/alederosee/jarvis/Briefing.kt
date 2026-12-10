@@ -13,6 +13,8 @@ class DayData(
     val messagesSupported: Boolean,
     val listenerOn: Boolean,
     val weather: Clima?,
+    /** Lo que le pediste al asistente que te recuerde hoy. */
+    val recordatorios: List<Recordatorio> = emptyList(),
 )
 
 /** El guion final: lo que se dice en voz alta y la frase del día. */
@@ -87,7 +89,14 @@ object Briefing {
             if (weather != null || prefs.city.isBlank()) break
             Thread.sleep(2_000L)
         }
-        return DayData(events, messages, supported, listenerOn, weather)
+        val endOfDay = Texto.startOfDay(Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, 1) })
+        val reminders = try {
+            Recordatorios.pendientes(context).filter { it.cuando < endOfDay }
+        } catch (e: Exception) {
+            Log.w(TAG, "Recordatorios", e)
+            emptyList()
+        }
+        return DayData(events, messages, supported, listenerOn, weather, reminders)
     }
 
     // ---------------------------------------------------------------- Plantilla sin IA
@@ -95,6 +104,7 @@ object Briefing {
     fun template(prefs: Prefs, d: DayData, phrase: String): String = listOf(
         weatherText(prefs, d.weather),
         agendaText(d.events, prefs.coqueta),
+        remindersText(d.recordatorios),
         messagesText(d, prefs.coqueta),
         if (prefs.coqueta) "[softly] Y su frase del día, con todo mi cariño: $phrase" else "[warmly] Su frase del día: $phrase",
         (if (prefs.coqueta) CIERRES_COQUETA else CLOSINGS).random(),
@@ -137,6 +147,16 @@ object Briefing {
         val more = events.size - items.size
         return "Hoy tiene ${Texto.cuenta(events.size, "un compromiso", "compromisos")}: " +
             Texto.lista(items) + (if (more > 0) ", y $more más" else "") + "."
+    }
+
+    internal fun remindersText(list: List<Recordatorio>): String {
+        if (list.isEmpty()) return ""
+        val items = list.take(4).map { r ->
+            val c = Texto.calendar(r.cuando)
+            "a ${Texto.lasHora(c.get(Calendar.HOUR_OF_DAY), c.get(Calendar.MINUTE))}, ${r.texto}"
+        }
+        val more = list.size - items.size
+        return "Y me pidió que le recordara: ${Texto.lista(items)}" + (if (more > 0) ", y $more más" else "") + "."
     }
 
     private fun messagesText(d: DayData, coqueta: Boolean): String {
@@ -236,6 +256,19 @@ object Briefing {
         appendLine("AGENDA DE HOY:")
         appendLine(agendaData(d.events, private))
         appendLine()
+        if (d.recordatorios.isNotEmpty()) {
+            appendLine("RECORDATORIOS QUE TE PIDIÓ PARA HOY:")
+            appendLine(d.recordatorios.take(8).joinToString("\n") { "- ${Texto.hora(it.cuando)}: ${it.texto}" })
+            appendLine()
+        }
+        val perfil = prefs.perfil
+        val memorias = prefs.memorias
+        if (perfil.isNotBlank() || memorias.isNotEmpty()) {
+            appendLine("LO QUE SABES DE ${prefs.name.uppercase()} (úsalo solo si viene al caso, por ejemplo para motivarle con sus metas; no lo repitas):")
+            if (perfil.isNotBlank()) appendLine(perfil.take(1000))
+            memorias.takeLast(15).forEach { appendLine("- $it") }
+            appendLine()
+        }
         if (d.messagesSupported) {
             appendLine("MENSAJES RECIBIDOS DESDE EL ÚLTIMO INFORME:")
             appendLine(messagesData(d, private))
@@ -250,7 +283,8 @@ object Briefing {
             else -> "los mensajes, agrupados por aplicación y destacando lo que parezca importante o urgente; "
         }
         appendLine(
-            "Escribe, en este orden: el clima con un consejo práctico si corresponde; la agenda; $mensajes" +
+            "Escribe, en este orden: el clima con un consejo práctico si corresponde; la agenda" +
+                (if (d.recordatorios.isNotEmpty()) " y sus recordatorios" else "") + "; $mensajes" +
                 "una frase motivacional nueva y original; y un cierre breve para que se levante. " +
                 "Máximo 170 palabras en total.",
         )

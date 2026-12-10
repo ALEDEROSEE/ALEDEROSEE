@@ -20,12 +20,19 @@ object CalendarSource {
         context.checkSelfPermission(Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED
 
     /** Eventos de hoy ordenados por hora, o null si no hay permiso. */
-    fun today(context: Context): List<Evento>? {
+    fun today(context: Context): List<Evento>? = days(context, 1)
+
+    /**
+     * Eventos de hoy y de los [n] - 1 días siguientes, ordenados por día y hora (en cada día, los de "todo el
+     * día" al final), o null si no hay permiso.
+     */
+    fun days(context: Context, n: Int): List<Evento>? {
         if (!hasPermission(context)) return null
         val now = Calendar.getInstance()
         val dayStart = Texto.startOfDay(now)
-        val dayEnd = Texto.startOfDay((now.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, 1) })
-        val today = Texto.ymd(now)
+        val dayEnd = Texto.startOfDay((now.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, n) })
+        val first = Texto.ymd(now)
+        val last = Texto.ymd((now.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, n - 1) })
 
         // Pedimos un margen de un día: los eventos de "todo el día" se guardan en UTC.
         val uri = CalendarContract.Instances.CONTENT_URI.buildUpon().also {
@@ -50,12 +57,12 @@ object CalendarSource {
                     val begin = c.getLong(1)
                     val end = c.getLong(2)
                     val allDay = c.getInt(3) != 0
-                    val isToday = if (allDay) {
-                        today in utcYmd(begin)..utcYmd(maxOf(begin, end - 1))
+                    val inRange = if (allDay) {
+                        utcYmd(begin) <= last && utcYmd(maxOf(begin, end - 1)) >= first
                     } else {
                         begin < dayEnd && end > dayStart
                     }
-                    if (!isToday) continue
+                    if (!inRange) continue
                     val title = c.getString(0)?.trim().orEmpty().ifBlank { "un evento sin título" }
                     events += Evento(title, begin, end, allDay, c.getString(4)?.trim().orEmpty())
                 }
@@ -65,8 +72,11 @@ object CalendarSource {
         }
         return events
             .distinctBy { Triple(it.title, it.begin, it.allDay) }
-            .sortedWith(compareBy({ it.allDay }, { it.begin }))
+            .sortedWith(compareBy({ ymdDe(it).coerceAtLeast(first) }, { it.allDay }, { it.begin }))
     }
+
+    /** El día (aaaammdd) en que empieza un evento: los de "todo el día" se guardan en UTC. */
+    fun ymdDe(e: Evento): Int = if (e.allDay) utcYmd(e.begin) else Texto.ymd(Texto.calendar(e.begin))
 
     private fun utcYmd(millis: Long): Int {
         val c = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply { timeInMillis = millis }

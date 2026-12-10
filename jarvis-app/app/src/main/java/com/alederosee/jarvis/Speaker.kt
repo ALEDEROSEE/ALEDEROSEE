@@ -32,7 +32,12 @@ import java.util.concurrent.atomic.AtomicInteger
  * [JarvisFx] y se reproduce con AudioTrack. Con una clave de ElevenLabs, el audio viene de su voz de IA
  * y, si falla, de la voz del teléfono.
  */
-class Speaker(context: Context, private val onReady: (Boolean) -> Unit) {
+class Speaker(
+    context: Context,
+    /** Por dónde suena: la alarma (se oye aunque el multimedia esté en cero) o, en el chat, el asistente. */
+    private val usage: Int = AudioAttributes.USAGE_ALARM,
+    private val onReady: (Boolean) -> Unit,
+) {
     private val app = context.applicationContext
     private val prefs = Prefs(app)
     private val main = Handler(Looper.getMainLooper())
@@ -148,7 +153,7 @@ class Speaker(context: Context, private val onReady: (Boolean) -> Unit) {
         if (!ready) return
         engine.setAudioAttributes(
             AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_ALARM)
+                .setUsage(usage)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                 .build(),
         )
@@ -410,7 +415,7 @@ class Speaker(context: Context, private val onReady: (Boolean) -> Unit) {
             t = AudioTrack.Builder()
                 .setAudioAttributes(
                     AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_ALARM)
+                        .setUsage(usage)
                         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                         .build(),
                 )

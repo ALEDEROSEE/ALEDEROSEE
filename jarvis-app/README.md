@@ -1,6 +1,6 @@
-# Jarvis: alarma que te habla
+# Jarvis: alarma que te habla y asistente personal
 
-App de Android que te despierta todos los días con voz al estilo Jarvis. A la hora que elijas:
+App de Android que te despierta todos los días con voz al estilo Jarvis y, durante el día, es tu asistente: le hablas o le escribes y te responde con la misma personalidad. A la hora que elijas:
 
 1. Suena un tono de "sistema encendiendo".
 2. Jarvis te saluda por tu nombre y te dice la hora y la fecha.
@@ -10,6 +10,18 @@ App de Android que te despierta todos los días con voz al estilo Jarvis. A la h
 
 La voz es la del motor de texto a voz del teléfono, ajustada (voz grave, ritmo pausado) para sonar a mayordomo, o una voz de IA realista de ElevenLabs si pegas tu clave. Es *estilo* Jarvis, no la voz del actor de las películas.
 
+## Tu asistente durante el día
+
+Toca **Hablar con Jarvis** (o **Escribirle**) en la pantalla principal y pregúntale lo que quieras, como a una persona. Te responde en voz alta y por escrito, con la personalidad que elegiste (coqueta y bromista, elegante o el mayordomo clásico).
+
+- **Conoce tu día**: tu agenda de los próximos 7 días, el clima de hoy y de mañana, tu alarma, tus recordatorios y, en la versión completa, los mensajes de las últimas 24 horas.
+- **Hace cosas por ti**: «despiértame a las 5:45» cambia la alarma, «recuérdame en 20 minutos sacar la ropa» o «recuérdame el viernes a las 8 llevar el proyecto» crea un recordatorio (te avisa con una notificación aunque la app esté cerrada, y desde ahí lo pospones 10 minutos), «temporizador de 10 minutos» lo pone en el reloj del teléfono. Lo que hizo aparece con ✓ debajo de su respuesta.
+- **Te conoce**: en la tarjeta **Sobre ti** le cuentas qué estudias, tus horarios y tus metas; y si al conversar le dices «recuerda que…», lo guarda ahí (con «olvida que…» lo borra). Lo usa al conversar y en el informe de la mañana, que además te menciona los recordatorios del día.
+- **Ayuda con todo lo demás**: explicaciones, ideas, resúmenes, organizar tu tarde o una frase para motivarte. Para eso necesita el *cerebro con IA* (la clave gratis de Gemini). Sin clave responde lo básico con los datos del teléfono: la hora, el clima, tu agenda, tus mensajes, tu alarma y tus recordatorios, y entiende «despiértame a las…» y «temporizador de…».
+- **Por voz**: el micrófono usa el reconocimiento de voz de Google del teléfono. Con *Conversación continua*, al terminar de responder te vuelve a escuchar, como en una llamada; di «gracias» o «chao» para terminar. En el chat habla por el volumen **multimedia** (no el de la alarma) y puedes silenciarla con el parlante de arriba. Toca una respuesta para oírla otra vez y mantenla presionada para copiarla.
+- **Ábrelo rápido**: mantén presionado el ícono de Jarvis y aparecen los atajos *Hablar*, *Escribir* y *Mi día* (puedes arrastrarlos a la pantalla de inicio). También puedes elegirla como **asistente digital** del teléfono (*Ajustes > Aplicaciones > Aplicaciones predeterminadas > Asistente digital*) y abrirla manteniendo presionado el botón de inicio o el de encendido, según el teléfono. Algunos teléfonos no la muestran en esa lista.
+- La conversación se guarda en el teléfono (los últimos 80 mensajes; la borras desde el menú ⋮ del chat). A la IA solo se le envían los mensajes de las últimas 6 horas.
+
 ## Instalarla
 
 Hay dos versiones en la página de descargas:
@@ -18,7 +30,7 @@ Hay dos versiones en la página de descargas:
 | Archivo | Qué hace | Cómo se instala |
 | --- | --- | --- |
 | `Jarvis.apk` | Todo: voz, clima, agenda, frase del día e insistencia. No lee tus mensajes. | Directo desde el teléfono. |
-| `Jarvis-completa.apk` | Lo mismo y además te dice quién te escribió (WhatsApp, Telegram, Gmail…). | Desde la PC con `adb`. |
+| `Jarvis-completa.apk` | Lo mismo y además te dice quién te escribió (WhatsApp, Telegram, Gmail…). | Desde la PC con Windows: `instalar-jarvis-completa.bat` lo hace todo. |
 
 ¿Por qué dos? Para contarte tus mensajes, Jarvis tiene que leer las notificaciones. Google Play Protect bloquea sin opción a instalar cualquier APK descargada desde el navegador que lea notificaciones ("Se bloqueó la app para proteger tu dispositivo"). Las instalaciones por `adb` desde la PC no pasan por ese bloqueo.
 
@@ -30,9 +42,15 @@ Hay dos versiones en la página de descargas:
 
 ### Desde la PC (`Jarvis-completa.apk`)
 
-1. En el teléfono activa las *Opciones de desarrollador* (toca 7 veces el número de compilación en *Ajustes > Acerca del teléfono*) y dentro activa **Depuración USB**. En Xiaomi, Redmi o POCO activa también **Instalar vía USB**.
-2. Conecta el teléfono a la PC y acepta el aviso de depuración.
-3. Descarga `Jarvis-completa.apk` en la PC e instálala con [adb](https://developer.android.com/tools/adb) (viene con Android Studio):
+1. En el teléfono activa las *Opciones de desarrollador* (toca 7 veces el número de compilación en *Ajustes > Acerca del teléfono*; en Xiaomi, la *Versión de MIUI* o *del SO*) y dentro activa **Depuración USB**. En Xiaomi, Redmi o POCO activa también **Instalar vía USB**.
+2. Conecta el teléfono a la PC con un cable que sirva para datos y acepta el aviso «¿Permitir depuración USB?».
+3. **Con Windows, lo fácil**: en la PC descarga `instalar-jarvis-completa.bat` de la página de descargas y ábrelo con doble clic. Si Windows avisa que protegió tu PC, toca *Más información > Ejecutar de todas formas*. El instalador:
+   - descarga las herramientas oficiales de Android (`adb`, de dl.google.com) y la última `Jarvis-completa.apk`, en `%LOCALAPPDATA%\JarvisInstalador`;
+   - busca tu teléfono y te dice qué hacer si no lo encuentra o si falta aceptar el aviso de depuración;
+   - instala la app (si la que tienes se firmó con otra llave, te ofrece desinstalarla primero);
+   - si le dices que sí, le da los permisos de una vez: leer notificaciones (así no aparece el "ajuste restringido"), calendario, notificaciones y batería sin restricciones;
+   - abre Jarvis en el teléfono. Para actualizarla más adelante, vuelve a abrir el mismo archivo.
+4. **A mano** (Windows, Mac o Linux): descarga `Jarvis-completa.apk` e instálala con [adb](https://developer.android.com/tools/adb):
 
    ```bash
    adb install -r Jarvis-completa.apk
@@ -42,9 +60,15 @@ Las dos APK de un mismo build tienen la misma firma, así que puedes pasar de un
 
 ### Primeros pasos
 
-1. Abre Jarvis, toca la hora para elegirla (la alarma se activa sola) y marca los días.
+La pantalla principal trae una guía de **Primeros pasos** que marca lo que ya hiciste:
+
+1. Toca la hora para elegirla (la alarma se activa sola) y marca los días.
 2. Da los permisos que aparecen en naranja en la sección *Permisos*.
 3. Toca **Probar alarma** para escuchar el informe completo ahora mismo.
+4. Pega la clave gratis de Gemini en *Cerebro con IA* para que converse de todo.
+5. Cuéntale sobre ti en *Sobre ti* y háblale con **Hablar con Jarvis**.
+
+Debajo, **Qué le puedes pedir** tiene ejemplos que se tocan para probarlos, y la fila de accesos de arriba salta a cada sección (Alarma, Recordatorios, Sobre ti, Asistente, Voz…).
 
 Cada vez que se sube un cambio a `jarvis-app/`, GitHub Actions compila las dos APK y reemplaza las de la página de descargas.
 
@@ -57,6 +81,9 @@ Cada vez que se sube un cambio a `jarvis-app/`, GitHub Actions compila las dos A
 | Acceso a notificaciones (solo versión completa) | Saber quién te escribió por WhatsApp, Telegram, Gmail, Instagram, etc. Jarvis guarda esos avisos en el teléfono hasta que suena la alarma. |
 | Pantalla completa (Android 14+) | Que la alarma aparezca sobre la pantalla de bloqueo. |
 | Batería sin restricciones | Que el ahorro de batería no la detenga de noche. |
+| Alarmas exactas | Que la alarma y los recordatorios suenen al minuto exacto. |
+| Poner temporizadores (`SET_ALARM`) | Que el asistente ponga temporizadores en el reloj del teléfono. No pide confirmación. |
+| Reconocimiento de voz | No es un permiso de Jarvis: el micrófono lo maneja la app de Google cuando le hablas. |
 
 **"Ajuste restringido"** (versión completa): como la APK no viene de Play Store, Android 13 o superior puede bloquear el acceso a notificaciones la primera vez. Ve a *Ajustes > Aplicaciones > Jarvis*, abre el menú **⋮** y elige **Permitir ajustes restringidos**. Luego vuelve a activar el acceso desde la app.
 
@@ -110,9 +137,9 @@ Si pegas una clave de IA en *Cerebro con IA*, cada mañana una IA redacta el inf
 2. Toca *Get API key* (Obtener clave de API) y luego *Create API key*. La clave puede empezar con `AIza` o con `AQ.`.
 3. Pégala en *Cerebro con IA* → *Guardar clave*. La app la prueba en el acto: Jarvis te saluda en voz alta con una frase que escribió Gemini, y la tarjeta dice «¡Funciona!» o el motivo si falló. Luego, *Probar alarma* te deja oír el informe completo.
 
-- No pide tarjeta: el plan gratis tiene un límite diario (unas 20 peticiones al día en los modelos Flash), y la alarma usa una por mañana. Cada prueba de la clave (al guardarla o con *Probar la clave*) también usa una.
+- No pide tarjeta: el plan gratis tiene un límite diario (unas 20 peticiones al día en los modelos Flash), y la alarma usa una por mañana. Cada prueba de la clave (al guardarla o con *Probar la clave*) también usa una. Al conversar, cada respuesta es una petición y va primero a `gemini-flash-lite-latest`, que responde más rápido y tiene más cuota gratis, para dejar el Flash al informe. Si un día se acaba la cuota, Jarvis te lo dice y responde lo básico hasta que se renueve.
 - Usa `gemini-flash-latest`, el alias que Google mueve a su Flash vigente, con razonamiento bajo para que responda rápido. Si se acaba su cuota, prueba `gemini-flash-lite-latest`, y si Google retiró un modelo, el que sugiera el error. Si Gemini está saturado (pasa seguido en el plan gratis), espera unos segundos y prueba con otro modelo, hasta cinco intentos.
-- **Privacidad**: en el plan gratis, Google puede usar lo que se envía para mejorar sus productos, y algunas personas pueden leerlo. Por eso a Gemini solo le llegan el clima, la hora y el título de tus eventos y cuántos mensajes recibiste en cada app, sin remitentes, textos ni direcciones. Si tu agenda tiene algo que no quieres compartir, no uses esta opción.
+- **Privacidad**: en el plan gratis, Google puede usar lo que se envía para mejorar sus productos, y algunas personas pueden leerlo. Por eso a Gemini solo le llegan el clima, la hora y el título de tus eventos y cuántos mensajes recibiste en cada app, sin remitentes, textos ni direcciones, salvo que actives *Contarle tus mensajes a Gemini* en la tarjeta *Asistente*. Al conversar también le llegan tu conversación, tus recordatorios y lo que escribiste en *Sobre ti*. Si tu agenda tiene algo que no quieres compartir, no uses esta opción.
 
 ### De pago: Claude
 
@@ -130,7 +157,8 @@ Con cualquiera de las dos, si la IA no responde en unos 35 segundos o hay un err
 - Los ajustes, la clave y los mensajes capturados se guardan solo en el almacenamiento privado de la app.
 - Los mensajes se guardan como máximo 36 horas y se borran al apagar la alarma con *Ya estoy despierto*.
 - El clima se consulta a [Open-Meteo](https://open-meteo.com) con el nombre de tu ciudad (sin clave ni cuenta).
-- Solo si guardas una clave de IA, cada mañana se envían datos del día para redactar el informe. A Claude (Anthropic): el clima, tus eventos de hoy y, en la versión completa, los mensajes recibidos (remitente y texto). A Gemini (Google): el clima, la hora y el título de tus eventos y cuántos mensajes recibiste en cada app; en su plan gratis, Google puede usarlo para mejorar sus productos y algunas personas pueden leerlo.
+- Solo si guardas una clave de IA, cada mañana se envían datos del día para redactar el informe, y al conversar se envían tu pregunta y la conversación de las últimas 6 horas. A Claude (Anthropic): el clima, tus eventos, tus recordatorios, lo que escribiste en *Sobre ti* y, en la versión completa, los mensajes recibidos (remitente y texto). A Gemini (Google): lo mismo, pero de tus eventos solo el título y la hora, y de tus mensajes solo cuántos recibiste en cada app (salvo que actives *Contarle tus mensajes a Gemini*); en su plan gratis, Google puede usarlo para mejorar sus productos y algunas personas pueden leerlo.
+- La conversación del chat, tus recordatorios y *Sobre ti* se guardan solo en el teléfono.
 - Solo si guardas una clave de ElevenLabs y eliges una voz de IA, todo lo que dice Jarvis (el informe con el clima, tus eventos y, en la versión completa, tus mensajes) se envía a ElevenLabs para convertirlo en audio. Hasta 60 frases cortas quedan en el caché de la app.
 
 ## Firma y actualizaciones
@@ -173,10 +201,14 @@ Kotlin, sin librerías de AndroidX para que la APK sea liviana. Lo principal:
 | `ElevenLabs.kt` | Voz de IA opcional: trae las voces y los créditos de tu cuenta y genera el audio con la API de ElevenLabs. |
 | `JarvisFx.kt` | El efecto Jarvis (ecualización, doblaje digital y sala corta) y la medición del tono de una voz. |
 | `VoiceProbe.kt` | Escucha cada voz en español una vez y mide su tono, para saber si es masculina o femenina. |
-| `Briefing.kt` | Junta clima, agenda y mensajes, y arma el guion (plantilla o Claude). |
+| `Briefing.kt` | Junta clima, agenda, recordatorios y mensajes, y arma el guion (plantilla o IA). |
 | `ClaudeWriter.kt` | Llamada opcional a la API de Claude. |
 | `GeminiWriter.kt` | Llamada opcional a la API de Gemini (gratis) y qué IA usar según la clave. |
 | `Weather.kt`, `CalendarSource.kt`, `Messages.kt` | Fuentes de datos: Open-Meteo, calendario y mensajes guardados. |
 | `src/completa/` | Solo en la versión completa: el servicio que lee las notificaciones (`MessageListener.kt`) y su declaración en el manifiesto. |
 | `Phrases.kt` | Repertorio propio de frases motivacionales. |
+| `Asistente.kt` | El asistente: qué sabe la IA (agenda, clima, mensajes, alarma, recordatorios, *Sobre ti*), las acciones que puede pedir (alarma, recordatorio, temporizador, recordar y olvidar) y las respuestas básicas sin IA. También guarda la conversación. |
+| `ChatActivity.kt` | El chat: burbujas, micrófono, respuestas en voz alta, sugerencias, atajos y asistente digital del teléfono. |
+| `Recordatorios.kt` | Los recordatorios: se guardan en el teléfono y avisan con una notificación a la hora exacta, también después de reiniciar. |
 | `MainActivity.kt`, `AlarmActivity.kt`, `Ui.kt` | Pantallas. |
+| `instalar-jarvis-completa.bat` | Instalador para Windows de la versión completa por USB. |

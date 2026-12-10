@@ -39,6 +39,12 @@ object GeminiWriter {
      */
     internal val MODELS = listOf("gemini-flash-latest", "gemini-flash-lite-latest", "gemini-3.5-flash")
 
+    /**
+     * Al conversar va primero el Flash-Lite: responde más rápido y su cuota gratis es mayor, así el Flash queda
+     * libre para el informe de la mañana.
+     */
+    internal val CHAT_MODELS = listOf("gemini-flash-lite-latest", "gemini-flash-latest", "gemini-3.5-flash")
+
     /** Peticiones como mucho por informe (sin contar el reintento sin razonamiento). */
     private const val MAX_ATTEMPTS = 5
 
@@ -76,8 +82,43 @@ object GeminiWriter {
      * Si un modelo se retiró o se quedó sin cuota, pasa al siguiente. Si Gemini está saturado (pasa seguido en el
      * plan gratis), espera un poco, prueba otro modelo y al final le da una segunda oportunidad al saturado.
      */
-    fun write(apiKey: String, system: String, prompt: String): ClaudeWriter.Result {
-        val queue = ArrayDeque(MODELS)
+    fun write(apiKey: String, system: String, prompt: String): ClaudeWriter.Result =
+        ClaudeWriter.parse(generate(apiKey, system, contents(listOf(Turno(Rol.USUARIO, prompt)))))
+
+    /** Responde en una conversación: [turnos] es el historial, el último es lo que acabas de decir. */
+    fun chat(apiKey: String, system: String, turnos: List<Turno>): String =
+        generate(apiKey, system, contents(turnos), CHAT_MODELS)
+
+    /**
+     * Gemini quiere los turnos como "user" y "model", empezando por el usuario. Los seguidos del mismo
+     * rol se juntan en uno.
+     */
+    internal fun contents(turnos: List<Turno>): JSONArray {
+        val merged = mutableListOf<Pair<Rol, String>>()
+        for (t in turnos.dropWhile { it.rol != Rol.USUARIO }) {
+            val text = t.texto.trim()
+            if (text.isEmpty()) continue
+            val last = merged.lastOrNull()
+            if (last != null && last.first == t.rol) {
+                merged[merged.lastIndex] = last.first to (last.second + "\n\n" + text)
+            } else {
+                merged += t.rol to text
+            }
+        }
+        val arr = JSONArray()
+        merged.forEach { (rol, text) ->
+            arr.put(
+                JSONObject()
+                    .put("role", if (rol == Rol.USUARIO) "user" else "model")
+                    .put("parts", JSONArray().put(JSONObject().put("text", text))),
+            )
+        }
+        return arr
+    }
+
+    /** Pide el texto al primer modelo que responda. */
+    private fun generate(apiKey: String, system: String, contents: JSONArray, models: List<String> = MODELS): String {
+        val queue = ArrayDeque(models)
         val useless = HashSet<String>()
         val retried = HashSet<String>()
         var last: ApiException? = null
@@ -90,7 +131,7 @@ object GeminiWriter {
             if (busy > 0) Thread.sleep(pauseMs * minOf(busy, 3))
             attempts++
             try {
-                return ClaudeWriter.parse(generate(apiKey, model, system, prompt))
+                return generate(apiKey, model, system, contents)
             } catch (e: ApiException) {
                 when {
                     e.busy -> {
@@ -112,21 +153,18 @@ object GeminiWriter {
         throw last ?: ApiException(0, "ningún modelo de Gemini respondió")
     }
 
-    internal fun generate(key: String, model: String, system: String, prompt: String): String = try {
-        request(key, model, body(system, prompt, thinking = true))
+    private fun generate(key: String, model: String, system: String, contents: JSONArray): String = try {
+        request(key, model, body(system, contents, thinking = true))
     } catch (e: ApiException) {
         if (!e.thinkingProblem) throw e
-        request(key, model, body(system, prompt, thinking = false))
+        request(key, model, body(system, contents, thinking = false))
     }
 
-    internal fun body(system: String, prompt: String, thinking: Boolean): String {
+    internal fun body(system: String, contents: JSONArray, thinking: Boolean): String {
         val o = JSONObject()
         o.put("system_instruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", system))))
-        o.put(
-            "contents",
-            JSONArray().put(JSONObject().put("role", "user").put("parts", JSONArray().put(JSONObject().put("text", prompt)))),
-        )
-        // Razonamiento bajo: al despertar importa que responda rápido.
+        o.put("contents", contents)
+        // Razonamiento bajo: al despertar y al conversar importa que responda rápido.
         if (thinking) o.put("generationConfig", JSONObject().put("thinkingConfig", JSONObject().put("thinkingLevel", "low")))
         return o.toString()
     }

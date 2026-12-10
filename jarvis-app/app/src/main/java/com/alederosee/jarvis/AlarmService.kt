@@ -257,9 +257,10 @@ class AlarmService : Service() {
         return try {
             val future = ai.submit<ClaudeWriter.Result> {
                 val system = Briefing.aiSystem(prefs)
-                // Con Gemini gratis, Google puede usar lo que se envía: va menos información personal.
+                // Con Gemini gratis, Google puede usar lo que se envía: va menos información personal, salvo que
+                // hayas permitido compartir tus mensajes.
                 val gemini = cerebro == Cerebro.GEMINI
-                val prompt = Briefing.aiPrompt(prefs, data, now, prefs.usedPhrases, private = gemini)
+                val prompt = Briefing.aiPrompt(prefs, data, now, prefs.usedPhrases, private = gemini && !prefs.compartirMensajes)
                 if (gemini) GeminiWriter.write(key, system, prompt) else ClaudeWriter.write(key, system, prompt)
             }
             val result = future.get(AI_TIMEOUT_S, TimeUnit.SECONDS)

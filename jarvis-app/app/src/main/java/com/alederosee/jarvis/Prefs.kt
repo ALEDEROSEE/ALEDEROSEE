@@ -170,6 +170,75 @@ class Prefs(context: Context) {
         usedPhrases = usedPhrases + Texto.sinEtiquetas(phrase)
     }
 
+    // --- Asistente: lo que Jarvis sabe de ti y cómo conversa ---
+
+    /** Lo que le contaste a Jarvis de ti (estudios, horarios, gustos), para que lo tenga en cuenta. */
+    var perfil: String
+        get() = sp.getString("perfil", "").orEmpty()
+        set(v) = sp.edit().putString("perfil", v.trim().take(MAX_PERFIL)).apply()
+
+    /** Datos sueltos que Jarvis guardó al conversar ("recuerda que…"). */
+    var memorias: List<String>
+        get() = try {
+            val arr = JSONArray(sp.getString("memorias", "[]"))
+            List(arr.length()) { arr.getString(it) }
+        } catch (e: Exception) {
+            emptyList()
+        }
+        set(v) {
+            val arr = JSONArray()
+            v.takeLast(MAX_MEMORIAS).forEach { arr.put(it) }
+            sp.edit().putString("memorias", arr.toString()).apply()
+        }
+
+    /** Guarda un dato nuevo (si completa uno que ya tenía, lo reemplaza). false si ya lo tenía. */
+    fun agregarMemoria(dato: String): Boolean {
+        val nuevas = Asistente.conMemoria(memorias, dato) ?: return false
+        memorias = nuevas
+        return true
+    }
+
+    /** Borra los datos que se parecen a [dato]. Devuelve cuántos borró. */
+    fun olvidar(dato: String): Int {
+        val actuales = memorias
+        val quedan = actuales.filterNot { Asistente.parecidos(it, dato) }
+        memorias = quedan
+        return actuales.size - quedan.size
+    }
+
+    /** Jarvis lee en voz alta sus respuestas del chat. */
+    var vozChat: Boolean
+        get() = sp.getBoolean("vozChat", true)
+        set(v) = sp.edit().putBoolean("vozChat", v).apply()
+
+    /** Si le hablaste por voz, después de responder vuelve a escucharte, como una llamada. */
+    var charlaContinua: Boolean
+        get() = sp.getBoolean("charlaContinua", true)
+        set(v) = sp.edit().putBoolean("charlaContinua", v).apply()
+
+    /**
+     * Con Gemini gratis, Google puede usar lo que se le envía: por eso, salvo que lo permitas, el asistente
+     * solo sabe cuántos mensajes tienes, no de quién son ni qué dicen.
+     */
+    var compartirMensajes: Boolean
+        get() = sp.getBoolean("compartirMensajes", false)
+        set(v) = sp.edit().putBoolean("compartirMensajes", v).apply()
+
+    /** En el chat, hablar con la voz de IA de ElevenLabs (gasta créditos); si no, con la voz del teléfono. */
+    var chatVozIa: Boolean
+        get() = sp.getBoolean("chatVozIa", false)
+        set(v) = sp.edit().putBoolean("chatVozIa", v).apply()
+
+    /** Ya abriste el chat alguna vez (para la guía de primeros pasos). */
+    var chatUsado: Boolean
+        get() = sp.getBoolean("chatUsado", false)
+        set(v) = sp.edit().putBoolean("chatUsado", v).apply()
+
+    /** Ocultaste la guía de primeros pasos. */
+    var guiaOculta: Boolean
+        get() = sp.getBoolean("guiaOculta", false)
+        set(v) = sp.edit().putBoolean("guiaOculta", v).apply()
+
     // --- Ciudad del clima ya geolocalizada ---
 
     fun geo(): Geo? {
@@ -194,6 +263,8 @@ class Prefs(context: Context) {
     companion object {
         const val ALL_DAYS = 0b1111111
         private const val MAX_USED_PHRASES = 60
+        const val MAX_MEMORIAS = 40
+        const val MAX_PERFIL = 2000
 
         /** Convierte Calendar.SUNDAY..SATURDAY (1..7) a índice con lunes = 0. */
         fun dayBit(calendarDay: Int): Int = (calendarDay + 5) % 7

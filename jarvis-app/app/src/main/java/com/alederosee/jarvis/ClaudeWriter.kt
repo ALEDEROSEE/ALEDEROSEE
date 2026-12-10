@@ -20,19 +20,44 @@ object ClaudeWriter {
 
     class Result(val phrase: String?, val script: String)
 
-    fun write(apiKey: String, system: String, prompt: String): Result {
+    fun write(apiKey: String, system: String, prompt: String): Result =
+        parse(ask(apiKey, system, listOf(Turno(Rol.USUARIO, prompt)), 4000L))
+
+    /** Responde en una conversación: [turnos] es el historial, el último es lo que acabas de decir. */
+    fun chat(apiKey: String, system: String, turnos: List<Turno>): String = ask(apiKey, system, turnos, 2000L)
+
+    /** Claude quiere turnos alternados que empiecen por el usuario: los seguidos del mismo rol se juntan. */
+    internal fun alternados(turnos: List<Turno>): List<Turno> {
+        val out = mutableListOf<Turno>()
+        for (t in turnos.dropWhile { it.rol != Rol.USUARIO }) {
+            val text = t.texto.trim()
+            if (text.isEmpty()) continue
+            val last = out.lastOrNull()
+            if (last != null && last.rol == t.rol) {
+                out[out.lastIndex] = Turno(t.rol, last.texto + "\n\n" + text, t.hora)
+            } else {
+                out += Turno(t.rol, text, t.hora)
+            }
+        }
+        return out
+    }
+
+    private fun ask(apiKey: String, system: String, turnos: List<Turno>, maxTokens: Long): String {
         val client = AnthropicOkHttpClient.builder()
             .apiKey(apiKey)
             .timeout(Duration.ofSeconds(30))
             .maxRetries(1)
             .build()
         try {
-            val params = MessageCreateParams.builder()
+            val builder = MessageCreateParams.builder()
                 .model(MODEL)
-                .maxTokens(4000L)
+                .maxTokens(maxTokens)
                 .system(system)
-                .addUserMessage(prompt)
-                // Esfuerzo bajo: al despertar importa que responda rápido.
+            for (t in alternados(turnos)) {
+                if (t.rol == Rol.USUARIO) builder.addUserMessage(t.texto) else builder.addAssistantMessage(t.texto)
+            }
+            val params = builder
+                // Esfuerzo bajo: al despertar y al conversar importa que responda rápido.
                 .outputConfig(BetaOutputConfig.builder().effort(BetaOutputConfig.Effort.LOW).build())
                 // Si el modelo declina la solicitud, la API reintenta sola con un modelo de respaldo.
                 .fallbacksDefault()
@@ -40,14 +65,14 @@ object ClaudeWriter {
                 .build()
             val message = client.beta().messages().create(params)
             if (message.stopReason().orElse(null) == BetaStopReason.REFUSAL) {
-                throw IllegalStateException("Claude no quiso redactar el informe")
+                throw IllegalStateException("Claude no quiso responder")
             }
             val text = message.content()
                 .mapNotNull { block -> block.text().orElse(null)?.text() }
                 .joinToString("\n")
                 .trim()
             if (text.isEmpty()) throw IllegalStateException("Claude devolvió una respuesta vacía")
-            return parse(text)
+            return text
         } finally {
             client.close()
         }

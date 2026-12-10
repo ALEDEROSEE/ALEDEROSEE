@@ -123,6 +123,24 @@ object Texto {
     private val ABRE = Regex("([¡¿]) +")
     private val ANTES_DE_SIGNO = Regex(" +([,.;:!?…])")
 
+    private val NOMBRES_LUNES = arrayOf("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")
+
+    /** Los días de la alarma en palabras: "todos los días", "de lunes a viernes", "lunes, miércoles y viernes". */
+    fun diasSemana(days: Int): String {
+        val on = (0 until 7).filter { (days and (1 shl it)) != 0 }
+        return when {
+            on.isEmpty() -> "ningún día"
+            on.size == 7 -> "todos los días"
+            on == listOf(0, 1, 2, 3, 4) -> "de lunes a viernes"
+            on == listOf(0, 1, 2, 3, 4, 5) -> "de lunes a sábado"
+            on == listOf(5, 6) -> "los fines de semana"
+            on.size == 1 -> "solo los ${plural(NOMBRES_LUNES[on[0]])}"
+            else -> lista(on.map { plural(NOMBRES_LUNES[it]) }).let { "los $it" }
+        }
+    }
+
+    private fun plural(dia: String): String = if (dia.endsWith("s")) dia else dia + "s"
+
     /** Fecha local como entero aaaammdd. */
     fun ymd(c: Calendar): Int =
         c.get(Calendar.YEAR) * 10000 + (c.get(Calendar.MONTH) + 1) * 100 + c.get(Calendar.DAY_OF_MONTH)

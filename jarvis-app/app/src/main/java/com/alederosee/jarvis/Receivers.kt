@@ -84,7 +84,7 @@ class ActionReceiver : BroadcastReceiver() {
     }
 }
 
-/** Reprograma la alarma después de reiniciar, actualizar la app o cambiar la hora del sistema. */
+/** Reprograma la alarma y los recordatorios después de reiniciar, actualizar la app o cambiar la hora del sistema. */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
@@ -93,7 +93,10 @@ class BootReceiver : BroadcastReceiver() {
             Intent.ACTION_TIME_CHANGED,
             Intent.ACTION_TIMEZONE_CHANGED,
             "android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED",
-            -> AlarmScheduler.schedule(context)
+            -> {
+                AlarmScheduler.schedule(context)
+                Recordatorios.reprogramar(context)
+            }
         }
     }
 }

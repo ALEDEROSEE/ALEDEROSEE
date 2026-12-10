@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Atajos al mantener presionado el ícono de Jarvis. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_atajo_hablar"
+        android:shortcutId="hablar"
+        android:shortcutLongLabel="@string/atajo_hablar_largo"
+        android:shortcutShortLabel="@string/atajo_hablar">
+        <intent
+            android:action="com.alederosee.jarvis.HABLAR"
+            android:targetClass="com.alederosee.jarvis.ChatActivity"
+            android:targetPackage="com.alederosee.jarvis" />
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_atajo_escribir"
+        android:shortcutId="escribir"
+        android:shortcutLongLabel="@string/atajo_escribir_largo"
+        android:shortcutShortLabel="@string/atajo_escribir">
+        <intent
+            android:action="com.alederosee.jarvis.ESCRIBIR"
+            android:targetClass="com.alederosee.jarvis.ChatActivity"
+            android:targetPackage="com.alederosee.jarvis" />
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_atajo_dia"
+        android:shortcutId="mi_dia"
+        android:shortcutLongLabel="@string/atajo_dia_largo"
+        android:shortcutShortLabel="@string/atajo_dia">
+        <intent
+            android:action="com.alederosee.jarvis.MI_DIA"
+            android:targetClass="com.alederosee.jarvis.ChatActivity"
+            android:targetPackage="com.alederosee.jarvis" />
+    </shortcut>
+</shortcuts>

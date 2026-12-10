@@ -7,7 +7,10 @@ import java.net.URI
 import java.net.URLEncoder
 import kotlin.math.roundToInt
 
-/** Clima de hoy para la ciudad elegida. */
+/** El pronóstico de un día. */
+data class Pronostico(val codigo: Int, val max: Double?, val min: Double?, val lluvia: Int?)
+
+/** Clima de hoy para la ciudad elegida (y el pronóstico de mañana, para el asistente). */
 data class Clima(
     val lugar: String,
     val ahora: Double?,
@@ -17,6 +20,7 @@ data class Clima(
     val min: Double?,
     val lluvia: Int?,
     val uv: Double?,
+    val manana: Pronostico? = null,
 )
 
 /** Pronóstico de Open-Meteo: gratis y sin clave. */
@@ -28,15 +32,17 @@ object Weather {
         val url = "https://api.open-meteo.com/v1/forecast?latitude=${geo.lat}&longitude=${geo.lon}" +
             "&current=temperature_2m,weather_code" +
             "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,uv_index_max" +
-            "&timezone=auto&forecast_days=1"
+            "&timezone=auto&forecast_days=2"
         val json = getJson(url)
         val current = json.optJSONObject("current")
         val daily = json.optJSONObject("daily")
 
-        fun firstDaily(key: String): Double? {
+        fun dailyValue(key: String, day: Int): Double? {
             val arr = daily?.optJSONArray(key) ?: return null
-            return if (arr.length() > 0 && !arr.isNull(0)) arr.optDouble(0) else null
+            return if (arr.length() > day && !arr.isNull(day)) arr.optDouble(day) else null
         }
+
+        fun firstDaily(key: String): Double? = dailyValue(key, 0)
 
         fun currentValue(key: String): Double? =
             if (current != null && current.has(key) && !current.isNull(key)) current.optDouble(key) else null
@@ -51,6 +57,14 @@ object Weather {
             min = firstDaily("temperature_2m_min"),
             lluvia = firstDaily("precipitation_probability_max")?.roundToInt(),
             uv = firstDaily("uv_index_max"),
+            manana = dailyValue("weather_code", 1)?.let {
+                Pronostico(
+                    codigo = it.toInt(),
+                    max = dailyValue("temperature_2m_max", 1),
+                    min = dailyValue("temperature_2m_min", 1),
+                    lluvia = dailyValue("precipitation_probability_max", 1)?.roundToInt(),
+                )
+            },
         )
     }
 

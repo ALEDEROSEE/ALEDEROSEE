@@ -1,0 +1,2 @@
+# Los .bat se ejecutan en Windows: necesitan saltos de línea CRLF.
+*.bat text eol=crlf

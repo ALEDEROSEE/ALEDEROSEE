@@ -81,6 +81,7 @@ jobs:
           path: |
             jarvis-app/Jarvis.apk
             jarvis-app/Jarvis-completa.apk
+            jarvis-app/instalar-jarvis-completa.bat
 
       - name: Publicar en Releases
         env:
@@ -88,11 +89,14 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           cat > notas.md <<EOF
-          **Jarvis.apk**: descárgala desde el teléfono e instálala. Hace todo (voz, clima, agenda, frase del día) menos leer tus mensajes.
+          Alarma que te habla y asistente personal: te despierta con el clima, tu agenda y una frase nueva, y durante el día le hablas o le escribes (agenda, clima, recordatorios, temporizadores, cambiar la alarma y lo que quieras preguntarle).
 
-          **Jarvis-completa.apk**: además te dice quién te escribió (WhatsApp, Telegram, Gmail…). Como lee notificaciones, Google Play Protect bloquea instalarla desde el navegador, así que se instala desde la PC:
-          1. En el teléfono activa *Opciones de desarrollador > Depuración USB* (en Xiaomi, también *Instalar vía USB*) y conéctalo a la PC.
-          2. Descarga Jarvis-completa.apk en la PC y ejecuta: \`adb install -r Jarvis-completa.apk\`
+          **Jarvis.apk**: descárgala desde el teléfono e instálala. Hace todo menos leer tus mensajes.
+
+          **Jarvis-completa.apk**: además sabe quién te escribió (WhatsApp, Telegram, Gmail…). Como lee notificaciones, Google Play Protect bloquea instalarla desde el navegador, así que se instala desde la PC:
+          1. En el teléfono activa *Opciones de desarrollador > Depuración USB* (en Xiaomi, también *Instalar vía USB*) y conéctalo a la PC por USB.
+          2. **Con Windows**: descarga **instalar-jarvis-completa.bat** y ábrelo con doble clic (si Windows avisa que protegió tu PC: *Más información > Ejecutar de todas formas*). Descarga lo necesario, instala la app y le da los permisos.
+          3. **A mano**: descarga Jarvis-completa.apk y ejecuta \`adb install -r Jarvis-completa.apk\`
 
           Las dos de un mismo build tienen la misma firma: puedes pasar de una a otra sin desinstalar.
 
@@ -101,8 +105,8 @@ jobs:
           Build ${GITHUB_RUN_NUMBER}, commit ${GITHUB_SHA::7}. Más detalles en jarvis-app/README.md.
           EOF
           gh release delete jarvis-latest --yes --cleanup-tag || true
-          gh release create jarvis-latest Jarvis.apk Jarvis-completa.apk \
+          gh release create jarvis-latest Jarvis.apk Jarvis-completa.apk instalar-jarvis-completa.bat \
             --target "$GITHUB_SHA" \
             --latest \
-            --title "Jarvis: alarma que te habla" \
+            --title "Jarvis: alarma que te habla y asistente personal" \
             --notes-file notas.md

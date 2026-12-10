@@ -32,6 +32,8 @@ import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.SeekBar
@@ -46,13 +48,19 @@ import kotlin.math.roundToInt
 /** Pantalla principal: hora de la alarma, voz (del teléfono o de ElevenLabs), clave opcional de IA y permisos. */
 class MainActivity : Activity() {
 
-    private companion object {
-        const val REQ_NOTIFICATIONS = 1
-        const val REQ_CALENDAR = 2
-        val DIAS = listOf("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")
-        const val DOWNLOADS = "https://github.com/ALEDEROSEE/ALEDEROSEE/releases/tag/jarvis-latest"
-        const val GOOGLE_TTS = "com.google.android.tts"
-        const val AI_TEST_TIMEOUT_MS = 45_000L
+    companion object {
+        /** Sección a la que bajar al abrir la pantalla (desde el chat). */
+        const val EXTRA_SECCION = "seccion"
+        const val SECCION_IA = "ia"
+        const val SECCION_SOBRE_TI = "sobre_ti"
+        const val SECCION_ASISTENTE = "asistente"
+
+        private const val REQ_NOTIFICATIONS = 1
+        private const val REQ_CALENDAR = 2
+        private val DIAS = listOf("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")
+        private const val DOWNLOADS = "https://github.com/ALEDEROSEE/ALEDEROSEE/releases/tag/jarvis-latest"
+        private const val GOOGLE_TTS = "com.google.android.tts"
+        private const val AI_TEST_TIMEOUT_MS = 45_000L
     }
 
     private val main = Handler(Looper.getMainLooper())
@@ -77,6 +85,26 @@ class MainActivity : Activity() {
     private lateinit var aiStatus: TextView
     private lateinit var permsBox: LinearLayout
     private lateinit var lastText: TextView
+
+    // Inicio: guía, accesos y las tarjetas del asistente.
+    private lateinit var scrollView: ScrollView
+    private lateinit var guideCardView: LinearLayout
+    private lateinit var guideBox: LinearLayout
+    private lateinit var guideAgain: TextView
+    private lateinit var remindersBox: LinearLayout
+    private lateinit var memoriesBox: LinearLayout
+    private lateinit var alarmView: View
+    private lateinit var remindersView: View
+    private lateinit var aboutView: View
+    private lateinit var assistantView: View
+    private lateinit var voiceView: View
+    private lateinit var elevenView: View
+    private lateinit var aiView: View
+    private lateinit var permsView: View
+    private var chatVozIaRow: View? = null
+    private var shareRow: View? = null
+    /** Vuelven a poner cada interruptor del asistente como está guardado (el chat también los cambia). */
+    private val switchSyncs = mutableListOf<() -> Unit>()
     private var voiceNames: List<String?> = listOf(null)
     private var voicePos = 0
 
@@ -138,10 +166,31 @@ class MainActivity : Activity() {
         setContentView(buildUi())
         speaker = Speaker(this) { ok -> onVoiceReady(ok) }
         AlarmScheduler.schedule(this)
+        val app = applicationContext
+        Thread { Recordatorios.reprogramar(app) }.start()
         if (Build.VERSION.SDK_INT >= 33 && !granted(Manifest.permission.POST_NOTIFICATIONS)) {
             asked += Manifest.permission.POST_NOTIFICATIONS
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_NOTIFICATIONS)
         }
+        goToSection(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        goToSection(intent)
+    }
+
+    /** Desde el chat: baja a la tarjeta que se pidió (el cerebro con IA, "Sobre ti" o el asistente). */
+    private fun goToSection(intent: Intent?) {
+        val target = when (intent?.getStringExtra(EXTRA_SECCION)) {
+            SECCION_IA -> aiView
+            SECCION_SOBRE_TI -> aboutView
+            SECCION_ASISTENTE -> assistantView
+            else -> return
+        }
+        intent.removeExtra(EXTRA_SECCION)
+        scrollTo(target, delay = 300L)
     }
 
     override fun onResume() {
@@ -178,6 +227,7 @@ class MainActivity : Activity() {
             clipToPadding = false
             addView(content, ViewGroup.LayoutParams(MATCH, WRAP))
         }
+        scrollView = scroll
         applyInsets(scroll, content, dp(20))
 
         content.addView(
@@ -188,7 +238,7 @@ class MainActivity : Activity() {
             lp(),
         )
         content.addView(
-            label("Tu despertador que te habla", 14f, Pal.DIM).apply { gravity = Gravity.CENTER },
+            label("Tu despertador y asistente personal", 14f, Pal.DIM).apply { gravity = Gravity.CENTER },
             lp(bottom = dp(4)),
         )
 
@@ -214,18 +264,47 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
-        content.addView(nextText, lp(bottom = dp(18)))
+        content.addView(nextText, lp(bottom = dp(16)))
 
-        content.addView(alarmCard(), lp(bottom = dp(14)))
-        content.addView(voiceCard(), lp(bottom = dp(14)))
-        content.addView(elevenCard(), lp(bottom = dp(14)))
-        content.addView(aiCard(), lp(bottom = dp(14)))
-        content.addView(permissionsCard(), lp(bottom = dp(14)))
+        content.addView(talkRow(), lp(bottom = dp(12)))
+        val nav = navRow()
+        content.addView(nav, lp(bottom = dp(14)))
+        guideCardView = guideCard()
+        content.addView(guideCardView, lp(bottom = dp(14)))
+        content.addView(examplesCard(), lp(bottom = dp(14)))
+        alarmView = alarmCard()
+        content.addView(alarmView, lp(bottom = dp(14)))
+        remindersView = remindersCard()
+        content.addView(remindersView, lp(bottom = dp(14)))
+        aboutView = aboutCard()
+        content.addView(aboutView, lp(bottom = dp(14)))
+        assistantView = assistantCard()
+        content.addView(assistantView, lp(bottom = dp(14)))
+        voiceView = voiceCard()
+        content.addView(voiceView, lp(bottom = dp(14)))
+        elevenView = elevenCard()
+        content.addView(elevenView, lp(bottom = dp(14)))
+        aiView = aiCard()
+        content.addView(aiView, lp(bottom = dp(14)))
+        permsView = permissionsCard()
+        content.addView(permsView, lp(bottom = dp(14)))
         content.addView(lastCard(), lp(bottom = dp(14)))
+        guideAgain = label("Ver otra vez la guía de primeros pasos", 13f, Pal.CYAN).apply {
+            gravity = Gravity.CENTER
+            minHeight = dp(44)
+            setPadding(0, dp(12), 0, dp(12))
+            setOnClickListener {
+                prefs.guiaOculta = false
+                refreshGuide()
+                scrollTo(guideCardView)
+            }
+        }
+        content.addView(guideAgain, lp())
         content.addView(
             label(footer(), 12f, Pal.DIM).apply { gravity = Gravity.CENTER },
             lp(top = dp(4), bottom = dp(8)),
         )
+        fillNav(nav)
         return scroll
     }
 
@@ -519,9 +598,10 @@ class MainActivity : Activity() {
     private fun aiCard(): View = card("Cerebro con IA (opcional)").apply {
         addView(
             label(
-                "Con una clave de IA, cada mañana una inteligencia artificial redacta un informe distinto, con la " +
-                    "personalidad que elegiste y una frase motivacional nueva que no repite. Sin clave, Jarvis usa " +
-                    "su propio repertorio de ${Phrases.size} frases: una distinta cada día.",
+                "Con una clave de IA, Jarvis piensa de verdad: conversa contigo de cualquier tema durante el día y cada " +
+                    "mañana redacta un informe distinto, con la personalidad que elegiste y una frase motivacional nueva " +
+                    "que no repite. Sin clave, solo responde lo básico (hora, clima, agenda, alarma) y usa su propio " +
+                    "repertorio de ${Phrases.size} frases: una distinta cada día.",
                 14f,
             ),
             lp(),
@@ -530,7 +610,8 @@ class MainActivity : Activity() {
             label(
                 "Gratis, con Gemini: entra a aistudio.google.com con tu cuenta de Google, toca «Get API key» " +
                     "(Obtener clave de API) y luego «Create API key», cópiala y pégala aquí. Su límite diario gratis " +
-                    "alcanza de sobra para tu alarma.\n" +
+                    "alcanza para tu alarma y para conversar cada día; si un día conversas muchísimo y se acaba, se " +
+                    "renueva al día siguiente.\n" +
                     "De pago, con Claude: crea la clave en platform.claude.com (API Keys) y compra créditos en Billing.",
                 12f,
                 Pal.DIM,
@@ -566,11 +647,12 @@ class MainActivity : Activity() {
         addView(aiTestButton, lp(w = WRAP, top = dp(8)))
         addView(
             label(
-                "Privacidad: con clave, cada mañana se envían a la IA el clima y tus eventos de hoy para redactar " +
-                    "el informe" +
+                "Privacidad: con clave, se envían a la IA el clima, tus eventos, tus recordatorios y lo que escribiste en " +
+                    "«Sobre ti», cada mañana para redactar el informe y cuando conversas, junto con tu conversación" +
                     (
                         if (MessageStore.isSupported(this@MainActivity)) {
-                            "; a Claude también le llegan tus mensajes (remitente y texto), y a Gemini solo cuántos recibiste"
+                            "; a Claude también le llegan tus mensajes (remitente y texto), y a Gemini solo cuántos " +
+                                "recibiste, salvo que actives «Contarle tus mensajes a Gemini» en la tarjeta Asistente"
                         } else {
                             ""
                         }
@@ -590,6 +672,516 @@ class MainActivity : Activity() {
         addView(label("Para que Jarvis suene a la hora y sepa qué contarte:", 14f), lp(bottom = dp(4)))
         permsBox = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
         addView(permsBox, lp())
+    }
+
+    // ---------------------------------------------------------------- Inicio: asistente y guía
+
+    /** Los dos botones grandes: hablarle o escribirle a Jarvis. */
+    private fun talkRow(): View = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        addView(
+            iconPill("Hablar con Jarvis", R.drawable.ic_mic, primary = true) { openChat(ChatActivity.ACTION_HABLAR) },
+            lp(w = 0, weight = 1.25f, end = dp(6)),
+        )
+        addView(
+            iconPill("Escribirle", R.drawable.ic_enviar, primary = false) { openChat(ChatActivity.ACTION_ESCRIBIR) },
+            lp(w = 0, weight = 1f, start = dp(6)),
+        )
+    }
+
+    private fun iconPill(text: String, icon: Int, primary: Boolean, onClick: () -> Unit): View {
+        val color = if (primary) Pal.BG else Pal.CYAN
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            minimumHeight = dp(54)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = RippleDrawable(
+                ColorStateList.valueOf(0x5545E0FF),
+                rounded(if (primary) Pal.CYAN else 0x00000000, 27, if (primary) null else Pal.CYAN),
+                null,
+            )
+            isClickable = true
+            isFocusable = true
+            contentDescription = text
+            setOnClickListener { onClick() }
+            addView(
+                ImageView(this@MainActivity).apply {
+                    setImageResource(icon)
+                    imageTintList = ColorStateList.valueOf(color)
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                },
+                lp(w = dp(22), h = dp(22), end = dp(8)),
+            )
+            addView(
+                label(text, 16f, color, bold = true).apply {
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                },
+                lp(w = WRAP),
+            )
+        }
+    }
+
+    /** Fila de accesos para saltar a cada sección (la pantalla es larga). */
+    private fun navRow(): HorizontalScrollView = HorizontalScrollView(this).apply {
+        isHorizontalScrollBarEnabled = false
+        addView(LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL })
+    }
+
+    private fun fillNav(nav: HorizontalScrollView) {
+        val row = nav.getChildAt(0) as LinearLayout
+        listOf(
+            "Alarma" to alarmView,
+            "Recordatorios" to remindersView,
+            "Sobre ti" to aboutView,
+            "Asistente" to assistantView,
+            "Voz" to voiceView,
+            "Voz de IA" to elevenView,
+            "Cerebro IA" to aiView,
+            "Permisos" to permsView,
+        ).forEach { (name, target) ->
+            row.addView(
+                TextView(this).apply {
+                    text = name
+                    textSize = 13f
+                    setTextColor(Pal.DIM)
+                    gravity = Gravity.CENTER
+                    minHeight = dp(36)
+                    setPadding(dp(14), dp(6), dp(14), dp(6))
+                    background = RippleDrawable(ColorStateList.valueOf(0x5545E0FF), rounded(Pal.SURFACE, 18, Pal.LINE), null)
+                    isClickable = true
+                    isFocusable = true
+                    contentDescription = "Ir a $name"
+                    setOnClickListener { scrollTo(target) }
+                },
+                lp(w = WRAP, end = dp(8)),
+            )
+        }
+    }
+
+    private fun scrollTo(target: View, delay: Long = 0L) {
+        scrollView.postDelayed({ scrollView.smoothScrollTo(0, (target.top - dp(12)).coerceAtLeast(0)) }, delay)
+    }
+
+    /** Abre el chat. Con [pregunta], la envía apenas abre; con [borrador], la deja escrita para que la completes. */
+    private fun openChat(action: String, pregunta: String? = null, borrador: String? = null) {
+        speaker?.stop()
+        ChatActivity.preguntaPendiente = pregunta
+        ChatActivity.borradorPendiente = borrador
+        startActivity(Intent(this, ChatActivity::class.java).setAction(action))
+    }
+
+    private class Paso(val titulo: String, val detalle: String, val hecho: Boolean, val boton: String, val accion: () -> Unit)
+
+    private fun pasos(): List<Paso> = buildList {
+        add(
+            Paso(
+                "Activa tu alarma",
+                "Toca la hora de arriba para elegirla y marca los días en que debe sonar.",
+                prefs.enabled && prefs.days != 0,
+                "Elegir hora",
+            ) { pickTime() },
+        )
+        add(
+            Paso(
+                "Dale los permisos",
+                "Notificaciones, calendario y alarmas exactas: para sonar a tiempo y contarte tu día.",
+                basicPermissionsOk(),
+                "Ver permisos",
+            ) { scrollTo(permsView) },
+        )
+        add(
+            Paso(
+                "Escucha una prueba",
+                "Así sabrás cómo te despertará cada mañana (y si el volumen de alarma está bien).",
+                prefs.lastBriefing.isNotBlank(),
+                "Probar",
+            ) { testAlarm() },
+        )
+        add(
+            Paso(
+                "Actívale el cerebro gratis",
+                "Con una clave gratis de Gemini, Jarvis conversa de todo y cada mañana te cuenta tu día con sus palabras.",
+                prefs.apiKey.isNotBlank(),
+                "Cómo",
+            ) { scrollTo(aiView) },
+        )
+        if (MessageStore.isSupported(this@MainActivity)) {
+            add(
+                Paso(
+                    "Deja que lea tus mensajes",
+                    "Para contarte quién te escribió en WhatsApp, Telegram, Gmail…",
+                    MessageStore.isListenerEnabled(this@MainActivity),
+                    "Activar",
+                ) { openListenerSettings() },
+            )
+        }
+        add(
+            Paso(
+                "Cuéntale sobre ti",
+                "Qué estudias, tus horarios y tus metas: así sus respuestas y consejos son para ti.",
+                prefs.perfil.isNotBlank() || prefs.memorias.isNotEmpty(),
+                "Escribir",
+            ) { scrollTo(aboutView) },
+        )
+        add(
+            Paso(
+                "Háblale",
+                "Pregúntale lo que quieras durante el día, como a una persona. Te responde con su voz.",
+                prefs.chatUsado,
+                "Hablar",
+            ) { openChat(ChatActivity.ACTION_HABLAR) },
+        )
+    }
+
+    private fun basicPermissionsOk(): Boolean {
+        val notifications = Build.VERSION.SDK_INT < 33 || granted(Manifest.permission.POST_NOTIFICATIONS)
+        return notifications && CalendarSource.hasPermission(this) && AlarmScheduler.canExact(this)
+    }
+
+    private fun guideCard(): LinearLayout = card("Primeros pasos").apply {
+        addView(
+            label(
+                "Así funciona: cada mañana Jarvis te despierta a tu hora, te cuenta el clima, tu agenda" +
+                    (if (MessageStore.isSupported(this@MainActivity)) ", tus mensajes" else "") +
+                    " y te da una frase nueva. Durante el día, háblale cuando quieras: te responde, te recuerda " +
+                    "cosas y cambia tu alarma.",
+                14f,
+            ),
+            lp(bottom = dp(10)),
+        )
+        guideBox = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
+        addView(guideBox, lp())
+        addView(
+            label("Ocultar esta guía", 13f, Pal.DIM).apply {
+                gravity = Gravity.END
+                minHeight = dp(40)
+                setPadding(0, dp(10), 0, 0)
+                setOnClickListener {
+                    prefs.guiaOculta = true
+                    refreshGuide()
+                }
+            },
+            lp(),
+        )
+    }
+
+    private fun refreshGuide() {
+        val steps = pasos()
+        val done = steps.count { it.hecho }
+        val hidden = prefs.guiaOculta || done == steps.size
+        guideCardView.visibility = if (hidden) View.GONE else View.VISIBLE
+        guideAgain.visibility = if (prefs.guiaOculta && done < steps.size) View.VISIBLE else View.GONE
+        if (hidden) return
+        guideBox.removeAllViews()
+        guideBox.addView(label("$done de ${steps.size} listos", 13f, Pal.CYAN, bold = true), lp(bottom = dp(6)))
+        // Barra de progreso: la parte llena pesa lo que llevas hecho.
+        val track = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            background = rounded(Pal.BG, 4, Pal.LINE)
+        }
+        track.addView(View(this).apply { background = rounded(Pal.CYAN, 4) }, lp(w = 0, h = MATCH, weight = done.toFloat()))
+        track.addView(View(this), lp(w = 0, h = MATCH, weight = (steps.size - done).toFloat()))
+        guideBox.addView(track, lp(h = dp(8), bottom = dp(8)))
+        var number = 0
+        steps.forEach { p ->
+            number++
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, dp(8), 0, dp(8))
+            }
+            row.addView(
+                label(if (p.hecho) "✓" else number.toString(), 14f, if (p.hecho) Pal.BG else Pal.CYAN, bold = true).apply {
+                    gravity = Gravity.CENTER
+                    background = rounded(if (p.hecho) Pal.OK else Pal.BG, 15, if (p.hecho) null else Pal.CYAN)
+                },
+                lp(w = dp(30), h = dp(30), end = dp(12)),
+            )
+            val texts = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                contentDescription = "Paso $number: ${p.titulo}, ${if (p.hecho) "listo" else "pendiente"}. ${p.detalle}"
+            }
+            texts.addView(label(p.titulo, 15f, if (p.hecho) Pal.DIM else Pal.INK, bold = !p.hecho), lp())
+            if (!p.hecho) texts.addView(label(p.detalle, 13f, Pal.DIM), lp(top = dp(2)))
+            row.addView(texts, lp(w = 0, weight = 1f))
+            if (!p.hecho) row.addView(smallPill(p.boton) { p.accion() }, lp(w = WRAP, start = dp(10)))
+            guideBox.addView(row, lp())
+        }
+    }
+
+    /** Ejemplos que se pueden tocar: los que solo preguntan se envían; los que cambian algo quedan escritos. */
+    private fun examplesCard(): View = card("Qué le puedes pedir").apply {
+        addView(
+            label("Háblale como a una persona: no hace falta decirlo exacto. Toca un ejemplo para probarlo.", 14f),
+            lp(bottom = dp(6)),
+        )
+        val ejemplos = buildList {
+            add(Triple("📅", "¿Qué tengo hoy?", true))
+            add(Triple("🌦", "¿Va a llover mañana?", true))
+            if (MessageStore.isSupported(this@MainActivity)) add(Triple("💬", "¿Quién me escribió hoy?", true))
+            add(Triple("⏰", "Despiértame mañana a las 5:45", false))
+            add(Triple("🔔", "Recuérdame en 30 minutos tomar agua", false))
+            add(Triple("⏱", "Pon un temporizador de 15 minutos", false))
+            add(Triple("💡", "Explícame qué es una API con un ejemplo", true))
+            add(Triple("📝", "Ayúdame a organizar mi tarde", true))
+        }
+        ejemplos.forEach { (emoji, text, send) ->
+            val row = LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                minimumHeight = dp(46)
+                setPadding(dp(4), dp(6), dp(4), dp(6))
+                background = RippleDrawable(ColorStateList.valueOf(0x5545E0FF), null, rounded(Pal.BG, 12))
+                isClickable = true
+                isFocusable = true
+                contentDescription = "Probar: $text"
+                setOnClickListener {
+                    if (send) {
+                        openChat(ChatActivity.ACTION_ESCRIBIR, pregunta = text)
+                    } else {
+                        openChat(ChatActivity.ACTION_ESCRIBIR, borrador = text)
+                    }
+                }
+            }
+            row.addView(label(emoji, 18f), lp(w = dp(34)))
+            row.addView(label("«$text»", 15f), lp(w = 0, weight = 1f))
+            row.addView(label("›", 22f, Pal.CYAN), lp(w = WRAP, start = dp(8)))
+            addView(row, lp())
+        }
+        addView(
+            label(
+                "También puedes decirle «recuerda que…» para que guarde algo de ti, u «olvida que…» para que lo " +
+                    "borre. Lo que guarda lo ves abajo, en «Sobre ti». Los ejemplos que cambian algo quedan escritos " +
+                    "en el chat para que los ajustes antes de enviarlos.",
+                12f,
+                Pal.DIM,
+            ),
+            lp(top = dp(8)),
+        )
+    }
+
+    private fun remindersCard(): View = card("Recordatorios").apply {
+        remindersBox = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
+        addView(remindersBox, lp())
+        addView(
+            pill("Nuevo recordatorio") { openChat(ChatActivity.ACTION_ESCRIBIR, borrador = "Recuérdame ") },
+            lp(top = dp(10)),
+        )
+        addView(
+            label(
+                "Te avisan con una notificación a la hora exacta, aunque la app esté cerrada, y desde ahí puedes " +
+                    "posponerlos 10 minutos.",
+                12f,
+                Pal.DIM,
+            ),
+            lp(top = dp(8)),
+        )
+    }
+
+    private fun refreshReminders() {
+        remindersBox.removeAllViews()
+        val list = Recordatorios.pendientes(this)
+        if (list.isEmpty()) {
+            remindersBox.addView(
+                label("No tienes recordatorios. Pídeselos a Jarvis: «recuérdame mañana a las 8 llevar el proyecto».", 14f, Pal.DIM),
+                lp(),
+            )
+            return
+        }
+        val now = Calendar.getInstance()
+        list.forEach { r ->
+            val cuando = Asistente.cuandoTexto(r.cuando, now).replaceFirstChar { it.uppercase() }
+            removableRow(cuando, r.texto, "Borrar recordatorio: ${r.texto}") {
+                Recordatorios.borrar(this, r.id)
+                refreshReminders()
+                toast("Recordatorio borrado")
+            }.also { remindersBox.addView(it, lp()) }
+        }
+    }
+
+    /** Una fila con título, texto y una "×" para borrarla. */
+    private fun removableRow(title: String?, text: String, description: String, onRemove: () -> Unit): View {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(6), 0, dp(6))
+        }
+        val texts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        if (title != null) texts.addView(label(title, 13f, Pal.CYAN, bold = true), lp())
+        texts.addView(label(text, 15f), lp())
+        row.addView(texts, lp(w = 0, weight = 1f))
+        row.addView(
+            label("×", 22f, Pal.DIM).apply {
+                gravity = Gravity.CENTER
+                contentDescription = description
+                background = RippleDrawable(ColorStateList.valueOf(0x5545E0FF), null, rounded(Pal.BG, 20))
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { onRemove() }
+            },
+            lp(w = dp(44), h = dp(44), start = dp(6)),
+        )
+        return row
+    }
+
+    private fun aboutCard(): View = card("Sobre ti").apply {
+        addView(
+            label(
+                "Cuéntale a Jarvis quién eres, con tus palabras: así sus respuestas, consejos y recordatorios son " +
+                    "para ti.",
+                14f,
+            ),
+            lp(bottom = dp(10)),
+        )
+        val perfil = input(
+            "Ej.: qué estudias o en qué trabajas, tus horarios, tus metas, tus gustos y cómo quieres que te hable.",
+            prefs.perfil,
+            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES,
+        ).apply {
+            minLines = 3
+            maxLines = 8
+            gravity = Gravity.TOP or Gravity.START
+            textSize = 15f
+            filters = arrayOf(android.text.InputFilter.LengthFilter(Prefs.MAX_PERFIL))
+            onText {
+                prefs.perfil = it
+                if (::guideBox.isInitialized) refreshGuideLater()
+            }
+        }
+        addView(perfil, lp())
+        addView(label("Lo que Jarvis recordó al conversar", 13f, Pal.DIM), lp(top = dp(16), bottom = dp(4)))
+        memoriesBox = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
+        addView(memoriesBox, lp())
+        addView(
+            label(
+                "Se guarda solo en este teléfono. Si le activaste el cerebro con IA, se le envía junto con tus datos del " +
+                    "día cuando conversan o te despierta, para que te conozca. No escribas contraseñas ni datos bancarios.",
+                12f,
+                Pal.DIM,
+            ),
+            lp(top = dp(10)),
+        )
+    }
+
+    private val guideRefresher = Runnable { if (!isDestroyed) refreshGuide() }
+
+    /** Al escribir en "Sobre ti", la guía se actualiza cuando dejas de escribir. */
+    private fun refreshGuideLater() {
+        main.removeCallbacks(guideRefresher)
+        main.postDelayed(guideRefresher, 1_500L)
+    }
+
+    private fun refreshMemories() {
+        memoriesBox.removeAllViews()
+        val list = prefs.memorias
+        if (list.isEmpty()) {
+            memoriesBox.addView(
+                label("Todavía nada. Dile «recuerda que…» y lo guardará aquí.", 14f, Pal.DIM),
+                lp(),
+            )
+            return
+        }
+        list.forEach { m ->
+            removableRow(null, m, "Olvidar: $m") {
+                prefs.memorias = prefs.memorias - m
+                refreshMemories()
+                toast("Jarvis lo olvidó")
+            }.also { memoriesBox.addView(it, lp()) }
+        }
+    }
+
+    private fun assistantCard(): View = card("Asistente").apply {
+        addView(
+            label(
+                "Jarvis también es tu asistente durante el día: le hablas o le escribes y te responde con la misma " +
+                    "personalidad de la alarma. Conoce tu agenda de la semana, el clima de hoy y mañana" +
+                    (if (MessageStore.isSupported(this@MainActivity)) ", tus mensajes" else "") +
+                    ", tu alarma y tus recordatorios, y puede cambiarlos por ti.",
+                14f,
+            ),
+            lp(),
+        )
+        addView(
+            switchRow(
+                "Responder en voz alta",
+                "En el chat, Jarvis lee sus respuestas por el volumen multimedia. También la puedes silenciar con el " +
+                    "parlante de arriba del chat.",
+                { prefs.vozChat },
+            ) { prefs.vozChat = it },
+            lp(top = dp(14)),
+        )
+        addView(
+            switchRow(
+                "Conversación continua",
+                "Si le hablas por voz, al terminar de responder te vuelve a escuchar, como en una llamada. Di «gracias» " +
+                    "o «chao» para terminar.",
+                { prefs.charlaContinua },
+            ) { prefs.charlaContinua = it },
+            lp(top = dp(14)),
+        )
+        chatVozIaRow = switchRow(
+            "Voz de IA también en el chat",
+            "Usa tu voz de ElevenLabs al conversar. Suena mejor, pero gasta tus créditos rápido; apagado, en el chat " +
+                "habla la voz del teléfono y la voz de IA queda para la alarma.",
+            { prefs.chatVozIa },
+        ) { prefs.chatVozIa = it }.also { addView(it, lp(top = dp(14))) }
+        if (MessageStore.isSupported(this@MainActivity)) {
+            shareRow = switchRow(
+                "Contarle tus mensajes a Gemini",
+                "Con la clave gratis de Gemini, Jarvis solo sabe cuántos mensajes tienes, para cuidar tu privacidad. " +
+                    "Actívalo para que también sepa de quién son y qué dicen (y dónde son tus eventos), en el chat y en " +
+                    "el informe. Ojo: Google puede usar lo que se envía con la clave gratis y algunas personas pueden leerlo.",
+                { prefs.compartirMensajes },
+            ) { prefs.compartirMensajes = it }.also { addView(it, lp(top = dp(14))) }
+        }
+        addView(label("Ábrelo más rápido", 16f, bold = true), lp(top = dp(18)))
+        addView(
+            label(
+                "• Mantén presionado el ícono de Jarvis: aparecen «Hablar», «Escribir» y «Mi día». Puedes arrastrarlos a " +
+                    "tu pantalla de inicio.\n" +
+                    "• O hazla el asistente de tu teléfono: en Ajustes > Aplicaciones > Aplicaciones predeterminadas > " +
+                    "Asistente digital, elige Jarvis. Después, mantén presionado el botón de inicio (o el de encendido, " +
+                    "según el teléfono) para hablarle. Algunos teléfonos no la muestran en esa lista.",
+                13f,
+                Pal.DIM,
+            ),
+            lp(top = dp(6)),
+        )
+        addView(pill("Abrir los ajustes del asistente") { openAssistantSettings() }, lp(top = dp(10)))
+    }
+
+    private fun switchRow(title: String, detail: String, value: () -> Boolean, onChange: (Boolean) -> Unit): View {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val texts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        texts.addView(label(title, 16f), lp())
+        texts.addView(label(detail, 12f, Pal.DIM), lp(top = dp(2)))
+        row.addView(texts, lp(w = 0, weight = 1f))
+        row.addView(
+            themedSwitch(title).apply {
+                isChecked = value()
+                setOnCheckedChangeListener { _, on -> if (on != value()) onChange(on) }
+                switchSyncs += { isChecked = value() }
+            },
+            lp(w = WRAP, start = dp(8)),
+        )
+        return row
+    }
+
+    private fun refreshAssistant() {
+        switchSyncs.forEach { it() }
+        chatVozIaRow?.visibility = if (cloudActive()) View.VISIBLE else View.GONE
+        shareRow?.visibility = if (Cerebro.of(prefs.apiKey) == Cerebro.GEMINI) View.VISIBLE else View.GONE
+    }
+
+    private fun openAssistantSettings() {
+        toast("Busca «Asistente digital» (o «Asistencia y entrada de voz») y elige Jarvis.")
+        open(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS), Intent(Settings.ACTION_VOICE_INPUT_SETTINGS))
     }
 
     private fun lastCard(): View = card("Último informe").apply {
@@ -663,6 +1255,10 @@ class MainActivity : Activity() {
         loadEleven()
         updateAiStatus()
         buildPerms()
+        refreshGuide()
+        refreshReminders()
+        refreshMemories()
+        refreshAssistant()
         lastText.text = prefs.lastBriefing.ifBlank {
             "Todavía no hay informes. Toca \"Probar alarma\" para escuchar uno ahora mismo."
         }
