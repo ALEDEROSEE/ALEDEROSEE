@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="jarvis_bg">#050B16</color>
+    <color name="jarvis_surface">#0B1D33</color>
+    <color name="jarvis_cyan">#45E0FF</color>
+    <color name="jarvis_ink">#DFF6FF</color>
+    <color name="jarvis_dim">#8FB3C7</color>
+    <color name="ic_launcher_background">#050B16</color>
+</resources>

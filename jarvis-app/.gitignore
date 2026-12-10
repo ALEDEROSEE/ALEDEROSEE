@@ -1,0 +1,13 @@
+# Gradle / Android Studio
+.gradle/
+build/
+local.properties
+.idea/
+*.iml
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Llaves de firma: nunca al repositorio (el workflow las crea desde los secretos)
+*.keystore
+*.jks

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Jarvis" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/jarvis_bg</item>
+        <item name="android:colorBackground">@color/jarvis_bg</item>
+        <item name="android:colorPrimary">@color/jarvis_surface</item>
+        <item name="android:colorPrimaryDark">@color/jarvis_bg</item>
+        <item name="android:colorAccent">@color/jarvis_cyan</item>
+        <item name="android:statusBarColor">@color/jarvis_bg</item>
+        <item name="android:navigationBarColor">@color/jarvis_bg</item>
+        <item name="android:textColorPrimary">@color/jarvis_ink</item>
+        <item name="android:textColorSecondary">@color/jarvis_dim</item>
+    </style>
+</resources>

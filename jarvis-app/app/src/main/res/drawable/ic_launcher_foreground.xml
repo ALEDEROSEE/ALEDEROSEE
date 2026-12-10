@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Reactor luminoso: anillo exterior, marcas y núcleo -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M28,54 A26,26 0 1,1 80,54 A26,26 0 1,1 28,54 Z"
+        android:strokeWidth="3.5"
+        android:strokeColor="#45E0FF" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M68,54L73,54M63.9,63.9L67.43,67.43M54,68L54,73M44.1,63.9L40.57,67.43M40,54L35,54M44.1,44.1L40.57,40.57M54,40L54,35M63.9,44.1L67.43,40.57"
+        android:strokeWidth="2.5"
+        android:strokeColor="#8FEFFF"
+        android:strokeLineCap="round" />
+    <path
+        android:fillColor="#1D6F8C"
+        android:pathData="M42,54 A12,12 0 1,1 66,54 A12,12 0 1,1 42,54 Z" />
+    <path
+        android:fillColor="#E8FDFF"
+        android:pathData="M47,54 A7,7 0 1,1 61,54 A7,7 0 1,1 47,54 Z" />
+</vector>
