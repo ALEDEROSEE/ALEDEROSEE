@@ -26,17 +26,18 @@ object Briefing {
         val m = now.get(Calendar.MINUTE)
         val extra = listOf(
             "Es hora de despertar.",
-            "Hora de ponerse en marcha.",
-            "Un nuevo día lo espera.",
-            "Todos los sistemas están listos; solo falta usted.",
+            "[playfully] Hora de ponerse en marcha.",
+            "[warmly] Un nuevo día lo espera.",
+            "[playfully] Todos los sistemas están listos; solo falta usted.",
         ).random()
-        return "${Texto.saludo(h)}, ${prefs.name}. ${Texto.sonLas(h, m)} del ${Texto.fecha(now)}. $extra"
+        // Las etiquetas entre corchetes son tonos para la voz de IA; las demás voces y la pantalla las quitan.
+        return "[cheerfully] ${Texto.saludo(h)}, ${prefs.name}. ${Texto.sonLas(h, m)} del ${Texto.fecha(now)}. $extra"
     }
 
     fun snoozeReminder(prefs: Prefs): String = listOf(
-        "${prefs.name}, se acabaron sus ${prefs.snoozeMinutes} minutos extra. Ahora sí, arriba.",
-        "Tiempo cumplido, ${prefs.name}. Le recuerdo que el día no se va a conquistar solo.",
-        "${prefs.name}, prometí despertarlo y yo siempre cumplo. Es hora de levantarse.",
+        "[playfully] ${prefs.name}, se acabaron sus ${prefs.snoozeMinutes} minutos extra. Ahora sí, arriba.",
+        "[sighs] Tiempo cumplido, ${prefs.name}. Le recuerdo que el día no se va a conquistar solo.",
+        "[mischievously] ${prefs.name}, prometí despertarlo y yo siempre cumplo. Es hora de levantarse.",
     ).random()
 
     /** Junta agenda, mensajes y clima. Se ejecuta en un hilo de fondo. */
@@ -71,7 +72,7 @@ object Briefing {
         weatherText(prefs, d.weather),
         agendaText(d.events),
         messagesText(d),
-        "Su frase del día: $phrase",
+        "[warmly] Su frase del día: $phrase",
         CLOSINGS.random(),
     ).filter { it.isNotBlank() }.joinToString(" ")
 
@@ -97,7 +98,7 @@ object Briefing {
         if (events.isEmpty()) {
             return listOf(
                 "Su agenda de hoy está despejada.",
-                "No tiene compromisos en el calendario. Un lienzo en blanco.",
+                "No tiene compromisos en el calendario. [playfully] Un lienzo en blanco.",
             ).random()
         }
         val timed = events.filter { !it.allDay }.take(5).map {
@@ -115,7 +116,7 @@ object Briefing {
         if (!d.messagesSupported) return ""
         if (d.messages.isEmpty()) {
             return if (d.listenerOn) {
-                "No recibió mensajes nuevos. Silencio absoluto."
+                "No recibió mensajes nuevos. [chuckles] Silencio absoluto."
             } else {
                 "Todavía no me dio acceso a sus notificaciones, así que no sé quién le escribió."
             }
@@ -145,12 +146,19 @@ object Briefing {
             "Eres JARVIS, el mayordomo de inteligencia artificial de ${prefs.name}. Hablas en español " +
                 "latinoamericano, tratas de usted, eres elegante, preciso, leal y tienes un humor seco y sutil."
         }
-        return persona + "\n" + """
+        val base = """
             Tu texto se leerá en voz alta con un sintetizador justo después de que suene la alarma, así que escribe para el oído: frases cortas y naturales, sin listas, viñetas, emojis, markdown, enlaces ni abreviaturas. Escribe las horas como 9:30.
             Usa solo los datos que te doy; nunca inventes eventos, mensajes ni clima. Si falta un dato, dilo en una frase corta.
             No leas en voz alta códigos de verificación, contraseñas ni datos bancarios que aparezcan en los mensajes.
         """.trimIndent()
+        return persona + "\n" + base + (if (prefs.tonesOn) "\n" + TONES else "")
     }
+
+    /** Con la voz de IA con tonos: etiquetas de emoción y un estilo más vivo. */
+    private val TONES = """
+        Tu voz es una voz de IA muy expresiva que entiende etiquetas de emoción en inglés entre corchetes: no se leen, cambian cómo suena lo que sigue. Úsalas para sonar natural, cercana y con buena onda: entre 4 y 8 en todo el texto, cada una justo antes de la frase que afecta. Usa solo estas: [cheerfully], [warmly], [excited], [playfully], [mischievously], [softly], [curious], [thoughtful], [laughs], [chuckles], [sighs], [whispers]. No uses corchetes para nada más ni pongas etiquetas en la línea FRASE.
+        Habla con emoción, como en una conversación de verdad: alegría con las buenas noticias, calidez al motivar, picardía al cerrar y alguna broma ligera si viene al caso, sin exagerar.
+    """.trimIndent()
 
     fun aiPrompt(prefs: Prefs, d: DayData, now: Calendar, recentPhrases: List<String>): String = buildString {
         appendLine("Fecha y hora: ${Texto.fecha(now)} de ${now.get(Calendar.YEAR)}, ${Texto.hora(now)}.")
@@ -182,7 +190,7 @@ object Briefing {
         )
         appendLine()
         appendLine("Responde exactamente con este formato:")
-        appendLine("FRASE: <solo la frase motivacional nueva>")
+        appendLine("FRASE: <solo la frase motivacional nueva, sin etiquetas>")
         appendLine("---")
         append("<todo lo que dirás en voz alta, incluida la frase>")
     }
@@ -219,11 +227,11 @@ object Briefing {
     }
 
     private val CLOSINGS = listOf(
-        "Arriba. El día no se va a conquistar solo.",
-        "Es hora de levantarse. Yo ya hice mi parte.",
-        "Los sistemas están en línea. Solo faltan sus pies en el suelo.",
-        "De pie, por favor. El mundo no espera a nadie.",
-        "Levántese. Hoy tiene cosas importantes que hacer.",
-        "Un pie fuera de la cama, luego el otro. Usted puede.",
+        "[cheerfully] Arriba. El día no se va a conquistar solo.",
+        "[playfully] Es hora de levantarse. Yo ya hice mi parte.",
+        "[excited] Los sistemas están en línea. Solo faltan sus pies en el suelo.",
+        "[warmly] De pie, por favor. El mundo no espera a nadie.",
+        "[cheerfully] Levántese. Hoy tiene cosas importantes que hacer.",
+        "[softly] Un pie fuera de la cama, luego el otro. [cheerfully] Usted puede.",
     )
 }

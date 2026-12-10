@@ -84,16 +84,17 @@ Si fuerzas la detención de la app, Android borra sus alarmas: ábrela una vez y
 
 ## Voz de IA con ElevenLabs (opcional)
 
-[ElevenLabs](https://elevenlabs.io) tiene voces de IA mucho más naturales que las del teléfono. Si pegas una clave de su API, Jarvis habla con la voz que elijas:
+[ElevenLabs](https://elevenlabs.io) tiene voces de IA mucho más naturales que las del teléfono, y que hablan con emociones. Si pegas una clave de su API, Jarvis habla con la voz que elijas:
 
 1. Crea una cuenta en elevenlabs.io (la gratis sirve) y una clave en la sección *API Keys*. Si al crearla limitas sus permisos, deja activados los de texto a voz (*Text to Speech*) y voces (*Voices*); para ver los créditos en la app, también el de usuario (*User*).
 2. En la app, pégala en *Voz de IA · ElevenLabs* y toca *Guardar clave*. Jarvis trae las voces de tu cuenta, elige la mejor del tipo que tengas (masculina o femenina) y te hace oír una muestra.
-3. Si quieres otra, elígela en la lista. Una voz de mujer o de hombre también cambia el tipo de voz, el efecto y cómo escribe Claude.
+3. Si quieres otra, elígela en la lista. Una voz de mujer o de hombre también cambia el tipo de voz, el efecto y cómo escribe Claude. Si elegiste una voz en la web y no aparece, agrégala a *Mis voces* en ElevenLabs y toca *Actualizar*.
 
-- Primero aparecen las voces **predeterminadas** de ElevenLabs: con la cuenta gratis, la API no deja usar las de su biblioteca (en la lista dicen "agregada").
-- **Créditos**: la cuenta gratis trae 10 000 al mes. El modelo rápido (Flash v2.5) gasta entre medio y un crédito por letra, y el de *Máxima calidad* (Multilingual v2), uno por letra. Un informe de la mañana tiene unas 1000 a 1300 letras, así que alcanza para una o dos semanas de alarmas. La app muestra cuántos llevas usados. Las frases cortas que se repiten (recordatorios, despedidas, la muestra) quedan guardadas en el teléfono para no pagarlas dos veces.
+- **Con tonos y emociones** (activado de fábrica): usa Eleven v4, el modelo más expresivo, o v3 si tu cuenta no tiene v4. Las frases de Jarvis llevan etiquetas de emoción en inglés, como `[cheerfully]`, `[playfully]` o `[laughs]`, que la voz interpreta en vez de leer (como "en tono juguetón" en la web). Con la clave de Anthropic, Claude también las pone en el informe y escribe con más chispa. Las otras voces y la pantalla las quitan. Si tu cuenta no permite ningún modelo con tonos, habla con el rápido y la app te lo dice.
+- Primero aparecen las voces **predeterminadas** de ElevenLabs: con la cuenta gratis, la API no deja usar las de su biblioteca (en la lista dicen "agregada"); con un plan de pago, sí.
+- **Créditos**: la cuenta gratis trae 10 000 al mes. Con tonos se gasta cerca de un crédito por letra, y con el modelo rápido (Flash v2.5) entre medio y uno. Un informe de la mañana tiene unas 1000 a 1300 letras: con tonos alcanza para una semana de alarmas, y con el rápido para unas dos. La app muestra cuántos llevas usados. Las frases cortas que se repiten (recordatorios, despedidas, la muestra) quedan guardadas en el teléfono para no pagarlas dos veces.
 - **Respaldo**: si no hay internet, ElevenLabs no responde o se acabaron los créditos, habla la voz del teléfono y la app muestra el motivo. La voz que eliges en *Personalizar* queda como respaldo.
-- El audio llega en PCM a 24 kHz y pasa por el mismo efecto Jarvis, si lo tienes activado. La velocidad también se aplica; el tono, no.
+- El audio llega en PCM a 24 kHz y pasa por el mismo efecto Jarvis, si lo tienes activado (apágalo para oírla igual que en la web). La velocidad solo cambia el modelo rápido: con tonos, el ritmo lo pone la voz. El tono solo cambia la voz del teléfono.
 - Como con la voz del teléfono, no se imita a ninguna persona real: eliges entre las voces de ElevenLabs.
 
 ## Cerebro con IA (opcional)

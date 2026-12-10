@@ -16,14 +16,26 @@ import kotlin.math.roundToInt
 /**
  * Voces de IA de ElevenLabs (opcional): con la clave de tu cuenta, Jarvis habla con una voz mucho más
  * natural que la del teléfono. Pide el audio en PCM de 16 bits a 24 kHz, que va directo al efecto Jarvis.
+ * Con tonos, el texto lleva etiquetas de emoción en inglés ("[cheerfully] ¡Buenos días!") que los modelos
+ * v4 y v3 interpretan en vez de leer.
  */
 object ElevenLabs {
     /** Se puede cambiar solo en las pruebas. */
     internal var baseUrl = "https://api.elevenlabs.io"
 
     const val RATE = 24_000
-    private const val FAST_MODEL = "eleven_flash_v2_5"
-    private const val BEST_MODEL = "eleven_multilingual_v2"
+
+    enum class Model(val id: String, val tones: Boolean, val label: String) {
+        V4("eleven_v4", true, "Eleven v4, con tonos"),
+        V3("eleven_v3", true, "Eleven v3, con tonos"),
+        FLASH("eleven_flash_v2_5", false, "Flash v2.5, rápido y sin tonos"),
+    }
+
+    /** Con tonos se prueba v4; si la cuenta no lo permite, v3; y al final el rápido, sin etiquetas. */
+    fun models(tones: Boolean): List<Model> = if (tones) listOf(Model.V4, Model.V3, Model.FLASH) else listOf(Model.FLASH)
+
+    /** El audio y el modelo que lo generó. */
+    class Speech(val pcm: JarvisFx.Pcm, val model: Model)
 
     class Voice(
         val id: String,
@@ -86,11 +98,20 @@ object ElevenLabs {
         }
     }
 
-    /** Error de la API: [status] es el código HTTP; el mensaje viene de ElevenLabs cuando lo da. */
-    class ApiException(val status: Int, message: String) : IOException(message) {
+    /**
+     * Error de la API: [status] es el código HTTP y el mensaje, en español si es uno conocido. [detail] es
+     * lo que respondió ElevenLabs, en minúsculas.
+     */
+    class ApiException(val status: Int, message: String, val detail: String = "") : IOException(message) {
         /** Clave inválida, sin permisos o sin créditos: no sirve reintentar enseguida. */
         val permanent: Boolean get() = status in 400..403 || status == 404 || status == 422
+
+        /** El problema es el modelo (no existe, no está en tu plan o no acepta un ajuste): sirve probar otro. */
+        val modelProblem: Boolean
+            get() = (status in 400..404 || status == 422) && MODEL_WORDS.any { it in detail }
     }
+
+    private val MODEL_WORDS = listOf("model", "eleven_v", "eleven v", "stability", "voice_settings", "speed", "language_code")
 
     /**
      * Voces en el orden en que conviene ofrecerlas: primero las del tipo pedido; luego las predeterminadas
@@ -142,39 +163,74 @@ object ElevenLabs {
     }
 
     /**
-     * Genera [text] con la voz [voiceId]. Las frases cortas que se repiten (recordatorios, despedidas)
-     * se guardan en [cacheDir] para no gastar créditos dos veces.
+     * Genera [text] con la voz [voiceId] y el primer modelo de [models] que funcione. Los que fallan por
+     * ser del modelo (no existe o no está en tu plan) se anotan en [skip] para no volver a probarlos.
      */
     fun speak(
         key: String,
         voiceId: String,
         text: String,
-        best: Boolean,
+        tones: Boolean,
         speed: Float,
         cacheDir: File,
         call: Call? = null,
+        skip: MutableSet<Model> = mutableSetOf(),
+    ): Speech {
+        var last: ApiException? = null
+        for (model in models(tones)) {
+            if (model in skip) continue
+            try {
+                return Speech(speakWith(key, voiceId, text, model, speed, cacheDir, call), model)
+            } catch (e: ApiException) {
+                if (!e.modelProblem) throw e
+                skip += model
+                last = e
+            }
+        }
+        throw last ?: ApiException(400, "ningún modelo de ElevenLabs está disponible")
+    }
+
+    /**
+     * Genera [text] con un modelo. Los que no entienden etiquetas de tono las reciben quitadas. Las frases
+     * cortas que se repiten (recordatorios, despedidas) se guardan en [cacheDir] para no pagarlas dos veces.
+     */
+    internal fun speakWith(
+        key: String,
+        voiceId: String,
+        text: String,
+        model: Model,
+        speed: Float,
+        cacheDir: File,
+        call: Call?,
     ): JarvisFx.Pcm {
-        val model = if (best) BEST_MODEL else FAST_MODEL
-        val rate = speed.coerceIn(0.7f, 1.2f)
-        val cached = if (text.length <= 160) File(cacheDir, sha1("$voiceId|$model|$rate|$text") + ".pcm") else null
+        val say = if (model.tones) text.trim() else Texto.sinEtiquetas(text)
+        if (say.isBlank()) throw IOException("no hay texto para decir")
+        val rate = (speed.coerceIn(0.7f, 1.2f) * 100).roundToInt() / 100.0
+        val id = if (model.tones) "$voiceId|${model.id}|$say" else "$voiceId|${model.id}|$rate|$say"
+        val cached = if (say.length <= 160) File(cacheDir, sha1(id) + ".pcm") else null
         if (cached != null && cached.length() > 0) {
             cached.setLastModified(System.currentTimeMillis())
             return JarvisFx.Pcm(toShorts(cached.readBytes()), RATE)
         }
         val body = JSONObject().apply {
-            put("text", text)
-            put("model_id", model)
-            if (!best) put("language_code", "es") // Flash acepta fijar el idioma.
-            put(
-                "voice_settings",
-                JSONObject().apply {
-                    put("stability", 0.5)
-                    put("similarity_boost", 0.75)
-                    put("style", 0.0)
-                    put("use_speaker_boost", true)
-                    put("speed", (rate * 100).roundToInt() / 100.0)
-                },
-            )
+            put("text", say)
+            put("model_id", model.id)
+            if (model.tones) {
+                // v4 y v3 eligen la entonación solos (la velocidad no se ajusta). "Natural": expresiva, pero estable.
+                put("voice_settings", JSONObject().put("stability", 0.5))
+            } else {
+                put("language_code", "es") // Flash acepta fijar el idioma.
+                put(
+                    "voice_settings",
+                    JSONObject().apply {
+                        put("stability", 0.5)
+                        put("similarity_boost", 0.75)
+                        put("style", 0.0)
+                        put("use_speaker_boost", true)
+                        put("speed", rate)
+                    },
+                )
+            }
         }
         val path = "/v1/text-to-speech/" + URLEncoder.encode(voiceId, "UTF-8") + "?output_format=pcm_24000"
         val bytes = request("POST", path, key, body.toString(), call)
@@ -212,7 +268,7 @@ object ElevenLabs {
             val code = conn.responseCode
             if (code !in 200..299) {
                 val error = conn.errorStream?.use { String(it.readBytes(), Charsets.UTF_8) }.orEmpty()
-                throw ApiException(code, errorMessage(code, error))
+                throw apiError(code, error)
             }
             return conn.inputStream.use { it.readBytes() }
         } finally {
@@ -221,11 +277,13 @@ object ElevenLabs {
         }
     }
 
+    internal fun errorMessage(code: Int, body: String): String = apiError(code, body).message.orEmpty()
+
     /**
-     * Saca el mensaje de errores como {"detail":{"status":"…","message":"…"}} o {"detail":"…"} y, si es
-     * uno conocido, lo explica en español.
+     * Lee errores como {"detail":{"status":"…","message":"…"}} o {"detail":"…"} y, si es uno conocido, lo
+     * explica en español.
      */
-    internal fun errorMessage(code: Int, body: String): String {
+    internal fun apiError(code: Int, body: String): ApiException {
         var status: String? = null
         val detail = try {
             val o = JSONObject(body)
@@ -245,6 +303,7 @@ object ElevenLabs {
         val all = (text + " " + status.orEmpty()).lowercase(Locale.ROOT)
         val hint = when {
             "quota" in all -> "se acabaron los créditos de este mes"
+            "model" in all || "eleven_v" in all || "eleven v" in all -> "ese modelo no está disponible para tu cuenta"
             "free user" in all || "free_user" in all || "not available for free" in all ->
                 "esa voz no se puede usar con la cuenta gratis: elige una que no diga «agregada»"
             "unusual" in all -> "ElevenLabs pausó la cuenta gratis por «actividad inusual» (pasa con VPN o proxy)"
@@ -257,11 +316,12 @@ object ElevenLabs {
             code >= 500 -> "ElevenLabs tiene problemas en este momento"
             else -> null
         }
-        return when {
+        val message = when {
             hint != null -> "$hint (HTTP $code)"
             text.isNotBlank() -> "HTTP $code: $text"
             else -> "HTTP $code"
         }
+        return ApiException(code, message, all)
     }
 
     internal fun parseVoice(o: JSONObject): Voice? {
@@ -322,7 +382,20 @@ object ElevenLabs {
             "spanish", "castilian", "peninsular" -> "de España"
             "argentine", "argentinian" -> "argentin$o"
             "colombian" -> "colombian$o"
-            "soft" -> "suave"
+            "soft", "gentle", "smooth" -> "suave"
+            "sweet" -> "dulce"
+            "bright" -> "brillante"
+            "mature" -> "madur$o"
+            "energetic" -> "enérgic$o"
+            "cheerful" -> "alegre"
+            "husky" -> "ronc$o"
+            "classy" -> "elegante"
+            "chill", "relaxed" -> "relajad$o"
+            "resonant" -> "resonante"
+            "trustworthy" -> "confiable"
+            "pleasant" -> "agradable"
+            "formal" -> "formal"
+            "neutral" -> "neutr$o"
             "warm" -> "cálid$o"
             "calm" -> "tranquil$o"
             "confident" -> "segur$o"

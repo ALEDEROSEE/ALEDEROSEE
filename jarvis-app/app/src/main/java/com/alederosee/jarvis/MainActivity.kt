@@ -373,10 +373,10 @@ class MainActivity : Activity() {
     private fun elevenCard(): View = card("Voz de IA · ElevenLabs (opcional)").apply {
         addView(
             label(
-                "Con una clave de ElevenLabs, Jarvis habla con una voz de IA realista, mucho más natural que " +
-                    "la del teléfono, y puedes elegir entre muchas voces de hombre y de mujer. La cuenta gratis " +
-                    "trae 10 000 créditos al mes: alcanzan para una o dos semanas de alarmas. Si no hay internet " +
-                    "o se acaban los créditos, Jarvis usa la voz del teléfono.",
+                "Con una clave de ElevenLabs, Jarvis habla con una voz de IA realista y con emociones, mucho más " +
+                    "natural que la del teléfono, y puedes elegir entre muchas voces de hombre y de mujer. La cuenta " +
+                    "gratis trae 10 000 créditos al mes: con tonos alcanzan para una semana de alarmas, y con el modelo " +
+                    "rápido para unas dos. Si no hay internet o se acaban los créditos, Jarvis usa la voz del teléfono.",
                 14f,
             ),
             lp(),
@@ -398,25 +398,52 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             visibility = View.GONE
         }
-        elevenBox.addView(label("Voz de IA", 13f, Pal.DIM), lp(top = dp(14), bottom = dp(6)))
+        val headRow = LinearLayout(this@MainActivity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        headRow.addView(label("Voz de IA", 13f, Pal.DIM), lp(w = 0, weight = 1f))
+        headRow.addView(
+            smallPill("Actualizar") {
+                toast("Actualizando tus voces…")
+                loadEleven(force = true)
+            },
+            lp(w = WRAP),
+        )
+        elevenBox.addView(headRow, lp(top = dp(10), bottom = dp(6)))
         elevenSpinner = styledSpinner { onElevenPicked(it) }
         elevenBox.addView(elevenSpinner, lp(h = dp(50)))
+        elevenBox.addView(
+            label(
+                "¿No aparece una voz que elegiste en la web? En ElevenLabs agrégala a \"Mis voces\" y toca Actualizar.",
+                12f,
+                Pal.DIM,
+            ),
+            lp(top = dp(6)),
+        )
         val bestRow = LinearLayout(this@MainActivity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
         val bestText = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
-        bestText.addView(label("Máxima calidad", 16f), lp())
+        bestText.addView(label("Con tonos y emociones", 16f), lp())
         bestText.addView(
-            label("Más expresiva, pero tarda un poco más en responder y puede gastar el doble de créditos.", 12f, Pal.DIM),
+            label(
+                "Usa Eleven v4, el modelo más expresivo: la voz suena alegre, cálida o juguetona según lo que dice, " +
+                    "como en la web de ElevenLabs. Gasta cerca de un crédito por letra (el doble que el modelo rápido) " +
+                    "y la velocidad la pone la voz.",
+                12f,
+                Pal.DIM,
+            ),
             lp(top = dp(2)),
         )
         bestRow.addView(bestText, lp(w = 0, weight = 1f))
         bestRow.addView(
-            themedSwitch("Máxima calidad").apply {
-                isChecked = prefs.elevenBest
+            themedSwitch("Con tonos y emociones").apply {
+                isChecked = prefs.elevenTones
                 setOnCheckedChangeListener { _, on ->
-                    prefs.elevenBest = on
+                    prefs.elevenTones = on
+                    speaker?.resetCloud()
                     if (cloudActive()) sample()
                 }
             },
@@ -427,7 +454,8 @@ class MainActivity : Activity() {
 
         addView(
             label(
-                "La velocidad y el efecto Jarvis también se aplican a la voz de IA; el tono, no. " +
+                "El efecto Jarvis también se aplica a la voz de IA: apágalo si la quieres igual que en la web. La " +
+                    "velocidad solo cambia el modelo rápido, y el tono solo la voz del teléfono. " +
                     "Privacidad: con la voz de IA, todo lo que Jarvis dice (el informe con el clima, tus eventos" +
                     (if (MessageStore.isSupported(this@MainActivity)) " y tus mensajes" else "") +
                     ") se envía a ElevenLabs para convertirlo en audio. La clave se guarda solo en este teléfono. " +
@@ -665,7 +693,13 @@ class MainActivity : Activity() {
     private fun sample(phone: Boolean = false) {
         if (voiceReady != true) return
         warnIfSilent()
-        speaker?.speak("Así sonará mi voz cada mañana, ${prefs.name}.", flush = true, phoneVoice = phone) {
+        val text = if (!phone && prefs.tonesOn) {
+            "[cheerfully] ¡Hola, ${prefs.name}! Así le voy a hablar cada mañana. " +
+                "[playfully] Y si se queda dormido, lo molestaré hasta que se levante. [laughs]"
+        } else {
+            "Así sonará mi voz cada mañana, ${prefs.name}."
+        }
+        speaker?.speak(text, flush = true, phoneVoice = phone) {
             // Si ElevenLabs falló, que se vea el motivo.
             if (!isDestroyed && cloudActive()) updateElevenStatus()
         }
@@ -1086,12 +1120,22 @@ class MainActivity : Activity() {
             cloud -> parts += "Habla la voz de IA «${prefs.elevenVoiceName}»."
             elevenVoices.isNotEmpty() -> parts += "Elige una voz de IA para usarla."
         }
+        val model = ElevenLabs.Model.entries.firstOrNull { it.name == prefs.elevenModelUsed }
+        // Pediste tonos, pero la cuenta solo dejó usar el modelo rápido.
+        val noTones = cloud && prefs.elevenTones && model == ElevenLabs.Model.FLASH
+        if (cloud && model != null) {
+            parts += if (noTones) {
+                "Tu cuenta no dejó usar los modelos con tonos: habla con el rápido, sin tonos."
+            } else {
+                "Modelo: ${model.label}."
+            }
+        }
         elevenCredits?.let { (used, limit) -> parts += "Créditos usados este mes: ${number(used)} de ${number(limit)}." }
         if (lastError != null) parts += "Último intento: $lastError. Mientras tanto habla la voz del teléfono."
         elevenStatus.text = parts.joinToString(" ")
         elevenStatus.setTextColor(
             when {
-                loadError != null || lastError != null -> Pal.WARN
+                loadError != null || lastError != null || noTones -> Pal.WARN
                 cloud -> Pal.OK
                 else -> Pal.DIM
             },

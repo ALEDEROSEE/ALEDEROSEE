@@ -26,7 +26,8 @@ object AlarmState {
         text: String = snapshot.text,
         speaking: Boolean = snapshot.speaking,
     ) {
-        val s = Snapshot(active, phase, text, speaking)
+        // Las etiquetas de tono son para la voz de IA, no para la pantalla.
+        val s = Snapshot(active, phase, Texto.sinEtiquetas(text), speaking)
         snapshot = s
         main.post { listeners.forEach { it(s) } }
     }

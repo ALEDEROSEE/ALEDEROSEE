@@ -59,6 +59,9 @@ class Speaker(context: Context, private val onReady: (Boolean) -> Unit) {
     /** La petición a ElevenLabs en curso, para cortarla si se detiene la voz. */
     @Volatile private var call: ElevenLabs.Call? = null
 
+    /** Modelos de ElevenLabs que esta cuenta no permite: no se vuelven a probar en esta sesión. */
+    private val modelsDown: MutableSet<ElevenLabs.Model> = ConcurrentHashMap.newKeySet()
+
     /** Una frase cuyo final espera el hilo del efecto. */
     private class Wait {
         val latch = CountDownLatch(1)
@@ -221,12 +224,14 @@ class Speaker(context: Context, private val onReady: (Boolean) -> Unit) {
      */
     fun speak(text: String, flush: Boolean = false, phoneVoice: Boolean = false, onDone: (() -> Unit)? = null) {
         val engine = tts
-        val chunks = split(text)
+        val useCloud = !phoneVoice && cloudReady()
+        // Las etiquetas de tono ("[cheerfully]") solo las entiende la voz de IA con tonos; para las demás se quitan.
+        val tagged = useCloud && prefs.elevenTones && trackFailures < 2
+        val chunks = split(if (tagged) text else Texto.sinEtiquetas(text))
         if (!ready || engine == null || chunks.isEmpty()) {
             onDone?.let { main.post(it) }
             return
         }
-        val useCloud = !phoneVoice && cloudReady()
         if (trackFailures < 2 && (useCloud || (prefs.jarvisEffect && fxFailures < 2))) {
             if (flush) cancel()
             val gen = generation
@@ -271,7 +276,7 @@ class Speaker(context: Context, private val onReady: (Boolean) -> Unit) {
                 if (current != null && playing == null && gen == generation) trackFailures++
                 if (current == null || playing == null) {
                     // No salió el audio procesado: esta frase la dice el motor directamente.
-                    speakDirect(chunks[i], gen)
+                    speakDirect(Texto.sinEtiquetas(chunks[i]), gen)
                     next = if (hasNext) render(chunks[i + 1], gen, useCloud) else null
                     continue
                 }
@@ -298,8 +303,9 @@ class Speaker(context: Context, private val onReady: (Boolean) -> Unit) {
     private fun render(text: String, gen: Int, useCloud: Boolean): JarvisFx.Pcm? {
         if (gen != generation) return null
         val effect = prefs.jarvisEffect
+        val plain = Texto.sinEtiquetas(text)
         val raw = (if (useCloud) fromCloud(text, gen) else null)
-            ?: (if (effect && fxFailures < 2) local(text, gen) else null)
+            ?: (if (effect && fxFailures < 2 && plain.isNotBlank()) local(plain, gen) else null)
             ?: return null
         if (gen != generation) return null
         return if (effect) {
@@ -319,17 +325,19 @@ class Speaker(context: Context, private val onReady: (Boolean) -> Unit) {
         return try {
             // Si se detuvo justo ahora, cancelEffect() no alcanzó a ver esta petición.
             if (gen != generation) return null
-            val pcm = ElevenLabs.speak(
+            val speech = ElevenLabs.speak(
                 prefs.elevenKey,
                 prefs.elevenVoiceId,
                 text,
-                prefs.elevenBest,
+                prefs.elevenTones,
                 prefs.speechRate,
                 File(app.cacheDir, "voz-ia"),
                 c,
+                modelsDown,
             )
             if (prefs.elevenError.isNotEmpty()) prefs.elevenError = ""
-            pcm
+            if (prefs.elevenModelUsed != speech.model.name) prefs.elevenModelUsed = speech.model.name
+            speech.pcm
         } catch (e: ElevenLabs.ApiException) {
             Log.w(TAG, "ElevenLabs: ${e.message}")
             prefs.elevenError = e.message.orEmpty()
@@ -357,6 +365,7 @@ class Speaker(context: Context, private val onReady: (Boolean) -> Unit) {
     fun resetCloud() {
         cloudBroken = false
         cloudOffUntil = 0L
+        modelsDown.clear()
     }
 
     /** true si hay una red con internet (sin red, ni se intenta ElevenLabs y no se pierde tiempo). */
@@ -449,7 +458,7 @@ class Speaker(context: Context, private val onReady: (Boolean) -> Unit) {
     /** Plan B sin efecto: lo dice el motor directamente y espera a que termine. */
     private fun speakDirect(text: String, gen: Int) {
         val engine = tts ?: return
-        if (gen != generation) return
+        if (gen != generation || text.isBlank()) return
         val id = "jarvis-" + ids.incrementAndGet()
         val wait = Wait()
         waits[id] = wait
@@ -525,14 +534,15 @@ class Speaker(context: Context, private val onReady: (Boolean) -> Unit) {
                     out += current.toString()
                     current.setLength(0)
                 }
-                out += sentence.chunked(max)
+                out += Texto.trozos(sentence, max)
             } else {
                 if (current.isNotEmpty()) current.append(' ')
                 current.append(sentence)
             }
         }
         if (current.isNotEmpty()) out += current.toString()
-        return out
+        // Una etiqueta de tono sola no tiene nada que decir.
+        return out.filter { Texto.sinEtiquetas(it).isNotBlank() }
     }
 
     enum class Gender { MASCULINA, FEMENINA, DESCONOCIDA }

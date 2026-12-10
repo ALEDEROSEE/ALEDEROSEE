@@ -56,25 +56,26 @@ class AlarmService : Service() {
             context.startForegroundService(intent)
         }
 
+        // Las etiquetas entre corchetes son tonos para la voz de IA; las demás voces y la pantalla las quitan.
         private val FILLERS = listOf(
-            "Un momento, estoy revisando su día.",
-            "Deme un segundo mientras reviso el clima y su agenda.",
-            "Consultando sus pendientes. Ya casi.",
+            "[thoughtful] Un momento, estoy revisando su día.",
+            "[curious] Deme un segundo mientras reviso el clima y su agenda.",
+            "[thoughtful] Consultando sus pendientes. Ya casi.",
         )
 
         private val NAGS = listOf(
-            "{n}, sigue en la cama. Le recuerdo que el día ya empezó.",
-            "{n}, con todo respeto: arriba. Ya.",
-            "Esto es lo que yo llamaría una situación crítica, {n}. Levántese, por favor.",
-            "Mis sensores indican que sigue acostado, {n}. Es hora.",
-            "{n}, si no se levanta tendré que subir el volumen. Ah, ya está al máximo.",
-            "Último aviso, {n}. El mundo no se va a salvar solo.",
+            "[playfully] {n}, sigue en la cama. Le recuerdo que el día ya empezó.",
+            "[sighs] {n}, con todo respeto: arriba. Ya.",
+            "[mischievously] Esto es lo que yo llamaría una situación crítica, {n}. Levántese, por favor.",
+            "[curious] Mis sensores indican que sigue acostado, {n}. Es hora.",
+            "[playfully] {n}, si no se levanta tendré que subir el volumen. [laughs] Ah, ya está al máximo.",
+            "[excited] Último aviso, {n}. El mundo no se va a salvar solo.",
         )
 
         private val FAREWELLS = listOf(
-            "Excelente. Que tenga un gran día, {n}.",
-            "Perfecto, {n}. Estaré aquí si me necesita.",
-            "Muy bien. A conquistar el día, {n}.",
+            "[cheerfully] Excelente. Que tenga un gran día, {n}.",
+            "[warmly] Perfecto, {n}. Estaré aquí si me necesita.",
+            "[excited] Muy bien. A conquistar el día, {n}.",
         )
     }
 
@@ -215,7 +216,7 @@ class AlarmService : Service() {
 
     private fun onScript(s: Script) {
         script = s
-        prefs.lastBriefing = s.text
+        prefs.lastBriefing = Texto.sinEtiquetas(s.text)
         // Sin voz, al menos que el informe se pueda leer en pantalla.
         if (speakerReady == false && !ending) AlarmState.update(phase = "Informe del día", text = s.text)
         step()
@@ -312,7 +313,7 @@ class AlarmService : Service() {
         val minutes = prefs.snoozeMinutes
         AlarmScheduler.snooze(this, minutes)
         AlarmState.update(phase = "Pospuesta $minutes minutos", speaking = false)
-        farewell("Muy bien, ${prefs.name}. Le doy $minutes minutos más, ni uno más.")
+        farewell("[sighs] Muy bien, ${prefs.name}. Le doy $minutes minutos más. [playfully] Ni uno más.")
     }
 
     private fun farewell(text: String) {

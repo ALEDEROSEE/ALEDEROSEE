@@ -86,6 +86,43 @@ object Texto {
     private const val DAY = 86_400_000L
     private const val HALF_DAY = 43_200_000L
 
+    /**
+     * Quita las etiquetas de tono de la voz de IA ("[cheerfully] Hola" → "Hola"): no se muestran en
+     * pantalla, y las otras voces las leerían en voz alta.
+     */
+    fun sinEtiquetas(text: String): String {
+        if ('[' !in text) return text
+        return text
+            .replace(ETIQUETA, " ")
+            .replace(ESPACIOS, " ")
+            .replace(ABRE, "$1")
+            .replace(ANTES_DE_SIGNO, "$1")
+            .lines()
+            .joinToString("\n") { it.trim() }
+            .trim()
+    }
+
+    /**
+     * Parte un texto largo en trozos de hasta [max] letras. Corta entre palabras, para no partir
+     * una palabra ni una etiqueta de tono por la mitad.
+     */
+    fun trozos(text: String, max: Int): List<String> {
+        val out = mutableListOf<String>()
+        var rest = text.trim()
+        while (rest.length > max) {
+            val cut = rest.lastIndexOf(' ', max).takeIf { it > 0 } ?: max
+            out += rest.substring(0, cut).trim()
+            rest = rest.substring(cut).trim()
+        }
+        if (rest.isNotEmpty()) out += rest
+        return out
+    }
+
+    private val ETIQUETA = Regex("\\[[^\\[\\]\\n]{1,40}]")
+    private val ESPACIOS = Regex("[ \\t]{2,}")
+    private val ABRE = Regex("([¡¿]) +")
+    private val ANTES_DE_SIGNO = Regex(" +([,.;:!?…])")
+
     /** Fecha local como entero aaaammdd. */
     fun ymd(c: Calendar): Int =
         c.get(Calendar.YEAR) * 10000 + (c.get(Calendar.MONTH) + 1) * 100 + c.get(Calendar.DAY_OF_MONTH)

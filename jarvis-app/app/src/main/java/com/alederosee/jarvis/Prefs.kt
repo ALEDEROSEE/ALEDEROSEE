@@ -78,10 +78,19 @@ class Prefs(context: Context) {
         get() = sp.getString("elevenVoiceName", "").orEmpty()
         set(v) = sp.edit().putString("elevenVoiceName", v).apply()
 
-    /** true: modelo de máxima calidad; false: el rápido (Flash), que gasta menos. */
-    var elevenBest: Boolean
-        get() = sp.getBoolean("elevenBest", false)
-        set(v) = sp.edit().putBoolean("elevenBest", v).apply()
+    /** true: la voz de IA usa Eleven v4, con tonos y emociones; false: el modelo rápido, que gasta menos. */
+    var elevenTones: Boolean
+        get() = sp.getBoolean("elevenTones", true)
+        set(v) = sp.edit().putBoolean("elevenTones", v).apply()
+
+    /** El último modelo de ElevenLabs que funcionó (un [ElevenLabs.Model]), para mostrarlo en la app. */
+    var elevenModelUsed: String
+        get() = sp.getString("elevenModelUsed", "").orEmpty()
+        set(v) = sp.edit().putString("elevenModelUsed", v).apply()
+
+    /** true si habla la voz de IA con tonos: entonces el informe lleva etiquetas de emoción. */
+    val tonesOn: Boolean
+        get() = elevenTones && elevenKey.isNotBlank() && elevenVoiceId.isNotBlank()
 
     /** Último error de ElevenLabs, para mostrarlo en la app. */
     var elevenError: String
@@ -149,7 +158,7 @@ class Prefs(context: Context) {
         }
 
     fun addUsedPhrase(phrase: String) {
-        usedPhrases = usedPhrases + phrase
+        usedPhrases = usedPhrases + Texto.sinEtiquetas(phrase)
     }
 
     // --- Ciudad del clima ya geolocalizada ---
