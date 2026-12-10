@@ -31,15 +31,16 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
-      # Sin llave propia, la llave de depuración se guarda entre builds para que las
-      # actualizaciones se instalen encima. GitHub borra el caché si pasan 7 días sin usarlo.
-      - name: Llave de depuración estable
+      # Sin llave propia, el workflow crea una llave de CI una sola vez y la guarda en el caché de
+      # GitHub Actions para que las actualizaciones se instalen encima. GitHub borra el caché si pasan
+      # 7 días sin usarlo: entonces se crea otra y hay que desinstalar una vez.
+      - name: Llave de CI guardada
         uses: actions/cache@v4
         with:
-          path: ~/.android/debug.keystore
-          key: jarvis-debug-keystore-v1
+          path: ~/.jarvis-ci/jarvis.keystore
+          key: jarvis-ci-keystore-v1
 
-      - name: Llave de firma propia (opcional)
+      - name: Elegir la llave de firma
         env:
           KEYSTORE_BASE64: ${{ secrets.JARVIS_KEYSTORE_BASE64 }}
         run: |
@@ -47,8 +48,17 @@ jobs:
             echo "$KEYSTORE_BASE64" | base64 --decode > app/jarvis.keystore
             echo "Se firma con la llave propia: las actualizaciones se instalan encima."
           else
-            echo "Sin secretos de firma: se usa la llave de depuración guardada en el caché."
-            echo "Si el caché se borró, la llave es nueva y habrá que desinstalar la versión anterior."
+            if [ -f ~/.jarvis-ci/jarvis.keystore ]; then
+              echo "Se firma con la llave de CI guardada: las actualizaciones se instalan encima."
+            else
+              mkdir -p ~/.jarvis-ci
+              keytool -genkeypair -keystore ~/.jarvis-ci/jarvis.keystore -storetype PKCS12 \
+                -alias jarvis -keyalg RSA -keysize 2048 -validity 10000 \
+                -storepass android -keypass android -dname "CN=Jarvis CI"
+              echo "Llave de CI nueva: esta vez hay que desinstalar la versión anterior."
+            fi
+            cp ~/.jarvis-ci/jarvis.keystore app/jarvis.keystore
+            echo "JARVIS_CI_KEY=1" >> "$GITHUB_ENV"
           fi
 
       - name: Compilar las dos versiones
@@ -57,6 +67,9 @@ jobs:
           JARVIS_KEY_ALIAS: ${{ secrets.JARVIS_KEY_ALIAS }}
         run: |
           chmod +x gradlew
+          if [ "${JARVIS_CI_KEY:-}" = 1 ]; then
+            export JARVIS_KEYSTORE_PASSWORD=android JARVIS_KEY_ALIAS=jarvis
+          fi
           ./gradlew --no-daemon assembleEstandarRelease assembleCompletaRelease
           cp app/build/outputs/apk/estandar/release/app-estandar-release.apk Jarvis.apk
           cp app/build/outputs/apk/completa/release/app-completa-release.apk Jarvis-completa.apk

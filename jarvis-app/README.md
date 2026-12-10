@@ -103,7 +103,7 @@ Si pegas una clave de la API de Anthropic en la app, cada mañana **Claude** red
 
 ## Firma y actualizaciones
 
-Sin configurar nada, los builds se firman con una llave de depuración que GitHub Actions guarda en su caché, así que las actualizaciones se instalan encima. Pero GitHub borra ese caché si pasa una semana sin builds: entonces la llave cambia y **para actualizar hay que desinstalar la versión anterior** (y se pierden los ajustes).
+Sin configurar nada, el workflow crea una llave de CI la primera vez y la guarda en el caché de GitHub Actions; los builds siguientes la reusan, así que las actualizaciones se instalan encima. Pero GitHub borra ese caché si pasa una semana sin builds (y cada rama tiene el suyo): entonces se crea una llave nueva y **para actualizar hay que desinstalar la versión anterior** (y se pierden los ajustes).
 
 Para que las actualizaciones siempre se instalen encima, crea tu propia llave una sola vez:
 
