@@ -1116,8 +1116,8 @@ class MainActivity : Activity() {
         addView(
             switchRow(
                 "Conversación continua",
-                "Si le hablas por voz, al terminar de responder te vuelve a escuchar, como en una llamada. Di «gracias» " +
-                    "o «chao» para terminar.",
+                "Si le hablas por voz, cuando termina de responderte en voz alta te vuelve a escuchar, como en una " +
+                    "llamada. Di «gracias» o «chao» para terminar.",
                 { prefs.charlaContinua },
             ) { prefs.charlaContinua = it },
             lp(top = dp(14)),
